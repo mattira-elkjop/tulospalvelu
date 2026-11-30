@@ -10,7 +10,7 @@ const vm = require("vm");
 const SRC = fs.readFileSync(path.join(__dirname, "..", "src", "filapp", "app.js"), "utf8");
 const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
- teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
+ viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
@@ -271,7 +271,8 @@ test("serie med statistik: officiell tabell, hela serien och egna spelares place
   assert.match(A.viewLista(), /Serien 2\/4/);
   A.S.view = "serie";
   let html = A.viewLista();
-  assert.equal((html.match(/class="row own"/g) || []).length, 2, "egna spelare markerade i serielistan");
+  assert.equal((html.match(/class="row own[ "]/g) || []).length, 2, "egna spelare markerade i serielistan");
+  assert.equal((html.match(/data-a="p-open"/g) || []).length, 2, "egna spelare går att öppna från serielistan");
   assert.match(html, /Hela serien/);
   A.S.sown = true;
   html = A.viewLista();
@@ -496,4 +497,25 @@ test("lagsida: rekord, form, hemma/borta, perioder och specialteams", async () =
   assert.match(html, /100,0 %/, "powerplay 1 av 1");
   A.S.shot = true;
   assert.doesNotMatch(A.viewLista(), /data-a="view"|id="f-per"/);
+});
+
+test("spelarsida: match för match, svit, poängkurva och målvakt", async () => {
+  const A = makeApp(baseData());
+  await A.tpSync(false);
+  const beta = byNr(A, 11)[0];
+  const games = A.playerGames(beta);
+  assert.equal(games.length, 2);
+  assert.deepEqual(plain(games.map(x => x.pts)), [1, 1], "1001: assist, 1002: mål");
+  const st = A.streaks(games);
+  assert.deepEqual([st.cur, st.best], [2, 2]);
+  let html = A.viewPlayer(beta);
+  assert.match(html, /Match för match/);
+  assert.match(html, /<svg class="pchart"/);
+  assert.match(html, /Poängsvit nu/);
+  assert.match(html, /data-a="pm-open"/, "matcherna går att öppna");
+  A.S.shot = true;
+  assert.doesNotMatch(A.viewPlayer(beta), /data-a="p-back"|data-a="shot"/);
+  A.S.shot = false;
+  const gk = byNr(A, 90)[0];
+  assert.match(A.viewPlayer(gk), /Rädd%/);
 });

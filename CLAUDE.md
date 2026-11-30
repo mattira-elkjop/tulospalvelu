@@ -19,7 +19,13 @@ index.html                        kopia av appen för GitHub Pages (byggs av bui
 src/filapp/app.js                 all logik (redigera här)
 src/filapp/Lagets_poangliga.html  HTML + CSS, app.js klistras in av build.py
 src/filapp/build.py               python src/filapp/build.py
-test/app.test.js                  node --test test/*.test.js test/*.test.mjs  (kör app.js i en sandlåda mot fejkad tulospalvelu)
+test/app.test.js                  appens tester (app.js i en sandlåda mot fejkad tulospalvelu)
+test/worker.test.mjs              Workerns tester (fejkad KV och tulospalvelu)
+scripts/live-check.js             daglig kontroll mot riktiga tulospalvelu (GitHub Actions)
+.github/workflows/test.yml         tester vid varje push + kontroll att index.html är byggd
+.github/workflows/live-check.yml   live-check varje morgon 04:15 UTC (mejl vid fel)
+manifest.webmanifest, sw.js, icons/  installerbar app (PWA)
+wrangler.toml                     driftsättning av Workern från GitHub (Workers Builds)
 proxy/worker.js                   Cloudflare Worker-proxy (driftsatt, se nedan)
 proxy/server.js                   lokal server + proxy: node proxy/server.js → http://localhost:8787
 ```
@@ -83,7 +89,7 @@ Låsta matcher med `sheet` visar en matchrapport: rubrik (lag, resultat, periodr
 ### Hämtning (`tpSync`)
 
 - Hämtar `getgames` med `teamid=0` (alla lags matcher i serien i ett anrop, behövs för tabellen), `getsubserie` (flaggor: publicerar serien statistik och tabell, poäng för vinst), truppen (`getteamserieroster`) och nästa matcher. Sedan `tpSeriesData`: officiell tabell (`getstandings`) om `showStandings`, annars uträknad från alla lags resultat. Serielista (`getplayers`, ett anrop) bara om `playerStatistics`. Totalt 3–5 anrop plus två per ny eller nyligen spelad match.
-- Färdiga matcher med protokoll (`GameStatus===2`, `DeniedResults` falskt, inte i `tpSkip`): nya matcher, matcher från de senaste 30 dagarna, eller alla vid "Kontrollera hela säsongen". För varje match hämtas protokoll och laguppställning, och `tpImportGame` ersätter händelserna.
+- Färdiga matcher med protokoll (`GameStatus===2`, `DeniedResults` och `DeniedStats` falska, inte i `tpSkip`) hämtas bara om de är nya, om fingeravtrycket (`tpFp`: status, resultat, FinishedType) ändrats sedan förra importen (`m.fp`), om de spelats de senaste 3 dagarna (`TP_RECENT_DAYS`), om sparformatet är äldre (`TP_SHEET_V`) eller vid "Kontrollera hela säsongen". En vanlig hämtning gör ca 7 anrop (tidigare 19). Protokoll och laguppställning efterfrågas med `?v=` (`tpVer`): fingeravtrycket för äldre matcher och fingeravtryck plus timme för nya och nyliga, så att Workerns KV-cache kan delas av alla användare. För varje match hämtas protokoll och laguppställning, och `tpImportGame` ersätter händelserna.
 - Serier med `DeniedResults` (U10/U11): spelade matcher i schemat läggs in som schemamatcher (`tpScheduleGame`). Tulospalvelu har varken resultat, trupp eller protokoll för dem (kontrollerat för U10 Leijonaliiga: alla matcher står som ej spelade, 0–0, tom tabell). Spelare läggs därför till för hand.
 - **Krock:** en ny match från tulospalvelu samma dag som en egen match importeras inte direkt. Användaren väljer på ett kort i Matcher: "Använd tulospalvelus" (egen match tas bort), "Behåll min" (`tpSkip`) eller "Olika matcher" (`notGid`). För schemamatcher: "Samma match, koppla ihop" (egen match får `gid`) eller "Olika matcher". Krockarna ligger i `S.conflicts` (inte sparade). Nästa hämtning frågar igen om användaren inte valt.
 - Spelare matchas i ordningen tulospalvelus person-ID (`PersonID`/`PlayerID` → `tpid`), namnet som det står i tulospalvelu (`tpName`), tröjnummer. Nummer kan skilja mellan matcher. Namnändringar i appen påverkar inte matchningen. Spelare som läggs till för hand (utan `tpid`) kan tas bort, medan spelare från tulospalvelu bara kan döljas.
@@ -123,6 +129,18 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
 - `malvakt`: match, nr, `resultat`=räddningar-insläppta (t.ex. 23-1), `minuter`=minuter i mål (decimaler), `pos`=V vid vinst.
 - `spelare_nr` är mellanslagsseparerade nummer (komma är decimaltecken i finsk Excel). Det gamla v1-formatet stöds inte längre.
 
+### Lagsida, spelarsida och spelschema
+
+- **Laget** (vy i Lista, `teamStats`/`viewTeam`): V–O–F, mål, vinst%, form (senaste 5), hemma/borta, mål per period, powerplay% och boxplay%, skott och utvisningsminuter per match, största vinst och förlust. Filtren gäller. Powerplay-tillfällen = motståndarens utvisningar på 2/4/5 min, och samtidiga lika långa utvisningar tar ut varandra (ungefärligt). Rekordet stämmer med tabellen (U13, U20).
+- **Spelarsida** (`viewPlayer`, öppnas från raderna i Utespelare/Målvakter/Serien och från Spelare): nyckeltal, poäng per match, PP-poäng, placering i serien, poängsvit (nu/längsta), bästa match, poängkurva (SVG, en serie, tooltip per punkt) och match för match (tryck öppnar matchrapporten). Målvakter: i mål, vinster, rädd%, minuter.
+- **Spelschema** (`scheduleCard`, `icsText`): alla kommande matcher (`s.tpNext`), kalenderfil (.ics, iCalendar med VTIMEZONE Europe/Helsinki, heldag när tid saknas) per match eller för hela schemat.
+
+### Installerbar app och drift
+
+- **PWA**: `manifest.webmanifest`, `sw.js` (nätet först för appen, sparad kopia utan nät, anrop till Workern cachas aldrig), ikoner i `icons/`. Registreras bara över http(s), inte när HTML-filen öppnas som fil. `navigator.storage.persist()` begärs. Rutan "Appen på hemskärmen" under Data. Android är testat av användaren, iPhone inte (ingen enhet).
+- **Workern** driftsätts från GitHub via `wrangler.toml` när den kopplats till repot (Workers & Pages → tulospalvelu-proxy → Settings → Builds). KV-cache (`TP_CACHE`) för versionerade protokoll är valfri: skapa ett KV-utrymme och lägg in id:t i `wrangler.toml`.
+- **CI**: `test.yml` (tester och byggkontroll) och `live-check.yml` (daglig kontroll mot tulospalvelu, skriver bara antal). Testkommandot listar filerna uttryckligen (`node --test test/*.test.js test/*.test.mjs`), eftersom katalogargument beter sig olika mellan Node-versioner.
+
 ## tulospalvelu.leijonat.fi
 
 Inget officiellt API, men öppna interna JSON-endpoints (GET, `accept: application/json`, ingen nyckel, kan ändras utan förvarning, HTTP 429 vid för många anrop). Säsong `2027` = 2026–2027.
@@ -146,14 +164,13 @@ Inget officiellt API, men öppna interna JSON-endpoints (GET, `accept: applicati
 
 - MIF U13: 14 matcher, 55–88. Spelade matcher, mål, assist och utvisningsminuter per spelare stämmer exakt mot tulospalvelus egna summeringar.
 - SV och FI, filter, skärmbildsläge, egen träningsmatch med resultat och U10 Leijonaliiga (schemamatcher, eget resultat och egna spelare som finns kvar efter ny hämtning) testade i webbläsaren mot riktig data. Inga JS-fel.
-- `node --test test/*.test.js test/*.test.mjs`: 17 tester (resultatmatcher U11–U12, förklaring för U10, matchvyns tidslinje och statistik, målvakter, hämtning, låsning och +/- som finns kvar, officiell +/-, krockval, filter och skärmbildsläge, serie utan resultat, dölja och koppla loss, CSV, språk, uträknad tabell, officiell tabell och serielista, straffläggning, powerplay och +/-).
+- Testerna (27 st, varav 4 för Workern): (resultatmatcher U11–U12, förklaring för U10, matchvyns tidslinje och statistik, målvakter, hämtning, låsning och +/- som finns kvar, officiell +/-, krockval, filter och skärmbildsläge, serie utan resultat, dölja och koppla loss, CSV, språk, uträknad tabell, officiell tabell och serielista, straffläggning, powerplay och +/-).
 - U20 SM-serien (Ässät): matcher, mål, assist, utvisningsminuter och +/- för alla 35 spelare stämmer exakt mot tulospalvelus serielista. Målvakter: matcher i mål, räddningar och insläppta stämmer exakt för alla tre mot `getgoalkeepers`. Målvaktsvinster = lagets vinster (U20 7, U13 4). Minuter per match: U13 45, U20 58–65 (målvakt ute i slutet, förlängning). MIF U13: den uträknade tabellen stämmer med matchsiffrorna.
 - Matchvy mot riktig data (MIF–Kraft 5–1): skott på mål stämmer (MIF 41 = Krafts 36 räddningar + 5 mål), Krafts målvaktsbyte vid 25:29 (2–0) delar insläppta 2 + 3. U11 (EVU Blue): 10 resultatmatcher, tabell med 24 lag. U10: 6 schemamatcher med förklaring. U20: "Efter straffläggning" och målvaktsbyten i tidslinjen.
 - **Inte testat på riktiga telefoner.**
 
 ## Idéer som inte är gjorda
 
-- PWA (manifest + service worker) så att appen kan installeras och fungerar offline.
-- Exportera listan som bild direkt.
-- Statistik per match och form (vinst/förlust) i Lista.
-- Synk mellan flera telefoner (idag: en person matar in egna data och delar CSV).
+- Dela listor och matchrapporter som bild direkt till WhatsApp.
+- Delad lagdata mellan flera ledare (Worker + KV + lagkod), men namnen hamnar då på en server.
+- Dela upp app.js i moduler som byggs ihop till en fil.
