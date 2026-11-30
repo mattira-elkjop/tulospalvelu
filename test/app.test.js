@@ -337,3 +337,59 @@ test("målvakter: räddningar, insläppta, vinst, minuter och tom kasse", async 
   assert.equal(gk.reduce((a, q) => a + q.sv, 0), 35);
   assert.equal(gk.reduce((a, q) => a + q.sec, 0), 1800 + 2550 + 900);
 });
+
+test("serie med resultat men utan protokoll (U11–U12): officiellt resultat, tabell och förklaring", async () => {
+  const d = { games: [game(4001, "10.10.2026", { HomeGoals: 6, AwayGoals: 3, DeniedStats: 1 }), game(4002, "11.10.2026", { HomeTeam: OPP, AwayTeam: TID, HomeTeamAbbrv: "Borta", AwayTeamAbbrv: "Hem", HomeGoals: 2, AwayGoals: 2, DeniedStats: 1 })], reports: {}, rosters: {} };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const s = A.cur();
+  assert.equal(s.matches.length, 2, "matcherna hoppas inte över");
+  assert.ok(!A.calls.includes("gamereport/getgamereportdata"), "inga protokoll efterfrågas");
+  const m1 = matchByGid(A, 4001);
+  assert.deepEqual([...A.score(m1)], [6, 3]);
+  assert.deepEqual([...A.score(matchByGid(A, 4002))], [2, 2], "eget lags perspektiv på bortamatch");
+  assert.equal(A.locked(m1), false, "spelare och mål kan fyllas i");
+  assert.equal(s.tpLevel, "res");
+  assert.equal(s.tpTable.rows[0].name, "Hem");
+  assert.match(A.viewLista(), /Inga matchprotokoll i tulospalvelu/);
+  assert.match(A.S.toast.text, /2 matcher med slutresultat/);
+  const imp = A.parseImport(A.toCSV());
+  const im = imp.seasons[0].matches.find(m => m.gid === 4001);
+  assert.equal(im.nostats, true); assert.deepEqual([...im.ores], [6, 3]);
+});
+
+test("serie utan resultat (U10): förklaring i Lista och i hämtningsbeskedet", async () => {
+  const d = { games: [game(2001, "05.10.2026", { DeniedResults: 1, GameStatus: 0 })], reports: {}, rosters: {} };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  assert.equal(A.cur().tpLevel, "sched");
+  assert.match(A.viewLista(), /Inga resultat i tulospalvelu/);
+  assert.match(A.viewLista(), /hämtningen har inte misslyckats/);
+  assert.match(A.S.toast.text, /inga resultat eller protokoll/);
+});
+
+test("matchvyn: tidslinje med tider, båda lagen, måltyp, utvisning och statistik", async () => {
+  const d = baseData();
+  d.reports[1001][0].GoalType = "YV";
+  d.reports[1001][0].ScorerName = "ALFA Testi";
+  d.reports[1001].push(pen(OPP, 1700, 33, 2));
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const m = matchByGid(A, 1001);
+  assert.ok(m.sheet && m.sheet.ev.length >= 4);
+  A.setMid(m.id); A.sync();
+  let html = A.viewMatch(m);
+  assert.match(html, /01:40/, "tiden för första målet");
+  assert.match(html, /1\. perioden/);
+  assert.match(html, /Powerplay/);
+  assert.match(html, /#5 Testi Alfa/);
+  assert.match(html, /Hem<\/div><div class="msc">2<span>–<\/span>1/, "rubrik med lagen och resultatet");
+  A.S.mtab = "st"; html = A.viewMatch(m);
+  assert.match(html, /Målvakter|Ingen statistik/);
+  A.S.mtab = "lu"; html = A.viewMatch(m);
+  assert.match(html, /Utespelare/);
+  // missat straffslag i 1002 syns som "Ej mål" och påverkar inte ställningen
+  const m2 = matchByGid(A, 1002);
+  A.S.mtab = "ev";
+  assert.match(A.viewMatch(m2), /Ej mål/);
+});

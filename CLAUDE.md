@@ -36,14 +36,16 @@ Ren JS utan ramverk. `render()` bygger om `#app` via `innerHTML`. Klick hanteras
 D = { v:2, last:ISO|null, changes:Number, seasons:[{
   id, lag, serie, sasong, created, pm:Boolean,          // pm = visa/registrera +/-
   tp:{season, ssid, tid, serieId},                       // koppling till tulospalvelu (saknas för manuella lag)
-  tpAt, tpNext:[...], tpNores:Boolean, tpSkip:[GameID],  // senast hämtat, nästa matcher, serie utan resultat, bortvalda matcher
+  tpAt, tpNext:[...], tpNores:Boolean, tpSkip:[GameID], tpLevel:"full"|"proto"|"res"|"sched",  // senast hämtat, nästa matcher, serie utan resultat, bortvalda matcher
   tpTable:{official, lines:[rank], rows:[{id?,name,gp,w,t,l,gf,ga,pts,rank}]},  // serietabell
   tpSeries:[{id,n,t,tid,gp,g,a,u,pm}],                   // hela seriens spelare (bara om tulospalvelu publicerar dem)
   // tp.flags={stats,standings,winPoints}, tp.abbr = lagets förkortning i serien
   players:[{id, nr, name, pos:"UP"|"MV", tpid?, tpName?, hide?}],
   matches:[{id, date, opp, type:"serie"|"tr"|"cup", players:[pid], ts,
             gid?, nores?, res?:[egna,insläppta], xgid?, notGid?:[GameID],
-            gk?:[{pid, sv, ga, w:0|1, sec}]}],               // målvakter i matchen (från protokollet)
+            gk?:[{pid, sv, ga, w:0|1, sec}],                 // egna målvakter i matchen (från protokollet)
+            nostats?, ores?:[egna,insläppta],               // resultatmatch: officiellt resultat utan protokoll (U11–U12)
+            sheet?:{h, a, home, time, rink, spec, ft, ps:{n,g,sv,pim,pp}, refs, ev:[...], gk:[...]}}],  // protokollet för matchvyn
   goals:[{id, mid, k?, so?, pp?, scorer, a1, a2, ice:[pid], ts}],  // k = händelse-ID ("Goal_9"), so = avgörande straffslag, pp = powerplay
   ga:[{id, mid, k?, so?, pp?, ice:[pid], ts}],
   pens:[{id, mid, pid, min, ts}]
@@ -52,15 +54,31 @@ D = { v:2, last:ISO|null, changes:Number, seasons:[{
 
 Inställningar för gränssnittet ligger i separata `lp_*`-nycklar (tab, stat, top, hide, ftype, fper, view, sown, sid, mid, lang, proxy). `changes` räknar bara egna ändringar (sådant som inte kan hämtas igen). `changed(false)` används för hämtad data.
 
-### Tre sorters matcher
+### Vad förbundet publicerar (`tpLevel`)
+
+| Nivå | Serier (2026–27) | Resultat | Protokoll | Seriestatistik/tabell |
+|---|---|---|---|---|
+| full | U14 och äldre | ✓ | ✓ | ✓ |
+| proto | U13 | ✓ | ✓ | dold (tabellen räknas ut) |
+| res | U11–U12 (`DeniedStats=1`) | ✓ | dolt (`getgamereportdata` ger `GamesUpdate:null`) | dold (tabellen räknas ut) |
+| sched | U10 Leijonaliiga (`DeniedResults=1`) | dolt | dolt | dold |
+
+För `res` och `sched` visar `levelInfo()` en förklaring i Lista och under Matcher (utom i skärmbildsläget), och hämtningsbeskedet säger vad som hittades och varför mål och assist saknas. Utan det trodde användaren att hämtningen misslyckats. Före v3.4 hoppades `res`-matcherna över helt utan besked.
+
+### Fyra sorters matcher
 
 | Sort | Känns igen på | Redigering |
 |---|---|---|
 | Hämtad med protokoll | `gid`, inte `nores` (`locked(m)`) | Låst. Bara +/- (På isen) kan fyllas i. "Koppla loss" gör den manuell (`xgid`, läggs i `tpSkip`). "Ta bort" lägger den i `tpSkip`. |
 | Schemamatch (serie utan resultat, t.ex. U10) | `gid` + `nores` | Datum och motståndare från tulospalvelu. Resultat (`res`), deltagare och händelser fylls i för hand och skrivs aldrig över. |
+| Resultatmatch (U11–U12) | `gid` + `nostats` + `ores` | Officiellt resultat (`ores`) uppdateras vid hämtning. Deltagare och händelser fylls i för hand och skrivs aldrig över. |
 | Egen match | ingen `gid`, `type` tr eller cup | Fullt redigerbar. |
 
-Resultat: räknas från målen om det finns mål (eller om matchen är låst), annars `res`, annars "–".
+Resultat: `ores` om det finns, annars räknat från målen om det finns mål (eller om matchen är låst), annars `res`, annars "–".
+
+### Matchvyn
+
+Låsta matcher med `sheet` visar en matchrapport: rubrik (lag, resultat, periodresultat, efter förlängning/straffar, tid, rink, publik) och tre flikar. **Händelser** är en tidslinje per period med tid (mm:ss i matchtid), båda lagens mål (assist, måltyp: YV, AV, TM, VT, TV, RL, VL, SR via `GT`), missade straffslag, utvisningar med orsak (FI på finska, EN på svenska) och målvaktsbyten. Egna mål har knappen På isen när +/- är påslaget. **Statistik** visar mål, skott på mål (motståndarens räddningar plus egna mål), räddningar, utvisningsminuter och PP-mål per period, båda lagens målvakter och domare. **Laget** visar egna utespelares mål, assist, poäng, utvisningar och +/- i matchen, samt målvakterna. `m.sheet` byggs av `tpSheet` vid importen (inga extra anrop) och sparas bara lokalt, inte i CSV: matcher utan `sheet` hämtas om en gång. Schema- och resultatmatcher får `tpSheetBasic` (lag, tid, rink, periodresultat om de finns) och den redigerbara vyn.
 
 ### Hämtning (`tpSync`)
 
@@ -97,7 +115,7 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
 
 - `installning`: `namn`=plusminus (nr 0/1), tp_season/tp_serieid/tp_lagid/tp_serie (nr), tp_bortvalda (GameID:n i `spelare_nr`).
 - `spelare`: nr, namn, pos, `tp_id`=person-ID, `dold`=1.
-- `match`: match (nyckel m1, m2 …), datum, motstandare, spelare_nr, `tp_id`=GameID, `matchtyp` serie/serie0/tr/cup (serie0 = schemamatch), `resultat` t.ex. 5-3.
+- `match`: match (nyckel m1, m2 …), datum, motstandare, spelare_nr, `tp_id`=GameID, `matchtyp` serie/serie0/serie1/tr/cup (serie0 = schemamatch, serie1 = resultatmatch där `resultat` är det officiella), `resultat` t.ex. 5-3.
 - `mal`: match, nr, assist1_nr, assist2_nr, spelare_nr (på isen), `tp_id`=händelse-ID, `pos`=VL (avgörande straffslag) eller YV (powerplay). `slappt`: match, spelare_nr, tp_id, pos. `utvisning`: match, nr, minuter.
 - `malvakt`: match, nr, `resultat`=räddningar-insläppta (t.ex. 23-1), `minuter`=minuter i mål (decimaler), `pos`=V vid vinst.
 - `spelare_nr` är mellanslagsseparerade nummer (komma är decimaltecken i finsk Excel). Det gamla v1-formatet stöds inte längre.
@@ -125,8 +143,9 @@ Inget officiellt API, men öppna interna JSON-endpoints (GET, `accept: applicati
 
 - MIF U13: 14 matcher, 55–88. Spelade matcher, mål, assist och utvisningsminuter per spelare stämmer exakt mot tulospalvelus egna summeringar.
 - SV och FI, filter, skärmbildsläge, egen träningsmatch med resultat och U10 Leijonaliiga (schemamatcher, eget resultat och egna spelare som finns kvar efter ny hämtning) testade i webbläsaren mot riktig data. Inga JS-fel.
-- `node --test test/`: 14 tester (målvakter, hämtning, låsning och +/- som finns kvar, officiell +/-, krockval, filter och skärmbildsläge, serie utan resultat, dölja och koppla loss, CSV, språk, uträknad tabell, officiell tabell och serielista, straffläggning, powerplay och +/-).
+- `node --test test/`: 17 tester (resultatmatcher U11–U12, förklaring för U10, matchvyns tidslinje och statistik, målvakter, hämtning, låsning och +/- som finns kvar, officiell +/-, krockval, filter och skärmbildsläge, serie utan resultat, dölja och koppla loss, CSV, språk, uträknad tabell, officiell tabell och serielista, straffläggning, powerplay och +/-).
 - U20 SM-serien (Ässät): matcher, mål, assist, utvisningsminuter och +/- för alla 35 spelare stämmer exakt mot tulospalvelus serielista. Målvakter: matcher i mål, räddningar och insläppta stämmer exakt för alla tre mot `getgoalkeepers`. Målvaktsvinster = lagets vinster (U20 7, U13 4). Minuter per match: U13 45, U20 58–65 (målvakt ute i slutet, förlängning). MIF U13: den uträknade tabellen stämmer med matchsiffrorna.
+- Matchvy mot riktig data (MIF–Kraft 5–1): skott på mål stämmer (MIF 41 = Krafts 36 räddningar + 5 mål), Krafts målvaktsbyte vid 25:29 (2–0) delar insläppta 2 + 3. U11 (EVU Blue): 10 resultatmatcher, tabell med 24 lag. U10: 6 schemamatcher med förklaring. U20: "Efter straffläggning" och målvaktsbyten i tidslinjen.
 - **Inte testat på riktiga telefoner.**
 
 ## Idéer som inte är gjorda
