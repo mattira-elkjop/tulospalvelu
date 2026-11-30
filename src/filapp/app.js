@@ -992,7 +992,7 @@ async function tpSync(full){
         (r.Players||[]).forEach(p=>tpPlayer(s,{tpid:p.PlayerID,nr:p.JerseyNr,name:tpName(p.FirstName,p.LastName),role:p.RoleAbbrv},added))}catch(e){}
     }
     const now=today();
-    s.tpNext=games.filter(g=>g.GameStatus===0&&normDate(g.GameDate)>=now).slice(0,3).map(g=>({date:normDate(g.GameDate),time:(g.GameTime||"").slice(0,5),opp:g.HomeTeam===tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv,home:g.HomeTeam===tid}));
+    s.tpNext=games.filter(g=>g.GameStatus===0&&normDate(g.GameDate)>=now).map(g=>({gid:g.GameID,date:normDate(g.GameDate),time:String(g.GameTime||"").slice(0,5),opp:g.HomeTeam===tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv,home:g.HomeTeam===tid,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,rink:g.RinkName||""})).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
     const skip=new Set(s.tpSkip),have=new Set(s.matches.filter(m=>m.gid).map(m=>m.gid));
     const clashWith=g=>s.matches.find(m=>!m.gid&&m.date===normDate(g.GameDate)&&!(m.notGid||[]).includes(g.GameID));
     /* Serier utan resultat: lägg in spelade matcher från schemat */
@@ -1081,10 +1081,57 @@ function tpCard(){
   const s=cur();
   if(!s.tp)return `<div class="card"><h2>${T("Hämta automatiskt","Hae automaattisesti")}</h2><p class="note" style="margin:0 0 10px">${T("Koppla laget till tulospalvelu.leijonat.fi så hämtas matcher, mål, assist och utvisningar med en knapp.","Yhdistä joukkue tulospalvelu.leijonat.fi-palveluun, niin ottelut, maalit, syötöt ja jäähyt haetaan yhdellä painalluksella.")}</p><button class="btn primary" style="width:100%" data-a="lk-link">${T("Koppla till tulospalvelu","Yhdistä tulospalveluun")}</button></div>`;
   const when=s.tpAt?new Date(s.tpAt).toLocaleString(loc(),{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):T("aldrig","ei koskaan");
-  const next=(s.tpNext||[])[0];
   return `<div class="card"><button class="btn primary big" data-a="tp-sync" ${S.sync?"disabled":""}>${S.sync?esc(S.sync.msg):T("↻ Hämta matcher","↻ Hae ottelut")}</button>
-    <p class="note">${T("Från tulospalvelu · senast hämtat","Tulospalvelusta · viimeksi haettu")} ${esc(when)}${next?`<br>${T("Nästa","Seuraava")}: <b style="text-transform:capitalize">${esc(fmtDate(next.date,true))}</b> ${esc(next.time)} ${next.home?T("hemma mot","kotona vastaan"):T("borta mot","vieraissa vastaan")} ${esc(next.opp)}`:""}
-</p></div>${levelInfo(s,true)}`;
+    <p class="note">${T("Från tulospalvelu · senast hämtat","Tulospalvelusta · viimeksi haettu")} ${esc(when)}
+</p></div>${levelInfo(s,true)}${scheduleCard()}`;
+}
+
+/* ---------- spelschema och kalender (.ics) ---------- */
+const upcoming=()=>{const s=cur(),now=today();return (s.tpNext||[]).filter(g=>g.date>=now)};
+function scheduleCard(){
+  const list=upcoming();if(!list.length)return "";
+  const show=S.allUp?list:list.slice(0,3);
+  const row=(g,i)=>`<div class="up"><div><b style="text-transform:capitalize">${esc(fmtDate(g.date,true))}</b> <span class="mu">${esc(g.time||T("tid ej klar","aika auki"))}</span><br>
+    <span class="dot ${g.home?"dh":"da"}"></span> ${g.home?T("Hemma mot","Kotona vastaan"):T("Borta mot","Vieraissa vastaan")} <b>${esc(g.opp)}</b>${g.rink?` <span class="mu">· ${esc(g.rink)}</span>`:""}</div>
+    <button class="btn small" data-a="ics-one" data-i="${i}" aria-label="${T("Lägg till i kalendern","Lisää kalenteriin")}">📅</button></div>`;
+  return `<div class="card"><div class="cardhead"><h2>${T("Kommande matcher","Tulevat ottelut")}</h2><span class="count">${list.length}</span></div>
+    ${show.map(row).join("")}
+    <p style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0">${list.length>3?`<button class="btn small" data-a="up-all">${S.allUp?T("Visa färre","Näytä vähemmän"):T("Visa alla","Näytä kaikki")} (${list.length})</button>`:""}
+    <button class="btn small" data-a="ics-all">📅 ${T("Hela schemat till kalendern","Koko ohjelma kalenteriin")}</button></p>
+    <p class="note">${T("Kalenderfilen (.ics) öppnas i telefonens kalender. Tider ändras ibland, så lägg till på nytt om schemat uppdateras.","Kalenteritiedosto (.ics) avautuu puhelimen kalenterissa. Ajat muuttuvat joskus, joten lisää uudelleen, jos ohjelma päivittyy.")}</p></div>`;
+}
+const ICS_TZ=["BEGIN:VTIMEZONE","TZID:Europe/Helsinki","BEGIN:STANDARD","DTSTART:19701025T040000","TZOFFSETFROM:+0300","TZOFFSETTO:+0200","TZNAME:EET","RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU","END:STANDARD","BEGIN:DAYLIGHT","DTSTART:19700329T030000","TZOFFSETFROM:+0200","TZOFFSETTO:+0300","TZNAME:EEST","RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU","END:DAYLIGHT","END:VTIMEZONE"];
+function icsText(list){
+  const s=cur(),pad=n=>String(n).padStart(2,"0");
+  const ie=v=>String(v||"").replace(/\\/g,"\\\\").replace(/([,;])/g,"\\$1").replace(/\r?\n/g,"\\n");
+  const stamp=new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
+  const ev=list.map(g=>{
+    const day=g.date.replace(/-/g,""),timed=/^\d\d:\d\d$/.test(g.time||"");
+    let when;
+    if(timed){const st=new Date(g.date+"T"+g.time+":00"),en=new Date(st.getTime()+2*3600e3);
+      const f=x=>`${x.getFullYear()}${pad(x.getMonth()+1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
+      when=[`DTSTART;TZID=Europe/Helsinki:${f(st)}`,`DTEND;TZID=Europe/Helsinki:${f(en)}`];}
+    else{const n=new Date(g.date+"T12:00:00");n.setDate(n.getDate()+1);when=[`DTSTART;VALUE=DATE:${day}`,`DTEND;VALUE=DATE:${n.getFullYear()}${pad(n.getMonth()+1)}${pad(n.getDate())}`]}
+    const link=g.gid&&s.tp?`${TP_SITE}game?season=${s.tp.season}&gameid=${g.gid}&lang=fi`:"";
+    return ["BEGIN:VEVENT",`UID:${g.gid||uid()}@lagets-poangliga`,`DTSTAMP:${stamp}`,...when,
+      `SUMMARY:${ie((g.h||s.lag)+" – "+(g.a||g.opp)+(timed?"":" ("+T("tid ej klar","aika auki")+")"))}`,
+      g.rink?`LOCATION:${ie(g.rink)}`:"",`DESCRIPTION:${ie([s.serie,link].filter(Boolean).join("\n"))}`,link?`URL:${link}`:"","END:VEVENT"].filter(Boolean).join("\r\n");
+  });
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Lagets poangliga//SV","CALSCALE:GREGORIAN","METHOD:PUBLISH",`X-WR-CALNAME:${ie(cur().lag)}`,...ICS_TZ,...ev,"END:VCALENDAR"].join("\r\n")+"\r\n";
+}
+async function icsExport(list,name){
+  const text=icsText(list);
+  try{
+    const file=new File([text],name,{type:"text/calendar"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}
+  }catch(e){if(e&&e.name==="AbortError")return}
+  try{
+    const url=URL.createObjectURL(new Blob([text],{type:"text/calendar;charset=utf-8"}));
+    const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+    toast(T("Kalenderfilen sparades. Öppna den för att lägga till i kalendern.","Kalenteritiedosto tallennettiin. Avaa se lisätäksesi kalenteriin."));
+  }catch(e){toast(T("Kalenderfilen kunde inte skapas.","Kalenteritiedostoa ei voitu luoda."))}
+  render(true);
 }
 
 /* Välj lag: säsong → nivå → distrikt → serie → lag */
@@ -1257,6 +1304,9 @@ document.addEventListener("click",ev=>{
   const s=cur(),e=S.ev,f=S.mform;
   switch(a){
     case"lang":LANG=d.v;LS.set("lang",LANG);render(true);break;
+    case"up-all":S.allUp=!S.allUp;render(true);break;
+    case"ics-one":{const g=upcoming()[Number(d.i)];if(g)icsExport([g],`${(s.lag||"match").replace(/\W+/g,"_")}_${g.date}.ics`);break}
+    case"ics-all":icsExport(upcoming(),`${(s.lag||"lag").replace(/\W+/g,"_")}_spelschema.ics`);break;
     case"install":if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render(true)})}break;
     case"tab":go(()=>{if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.edit=null;S.csvText=null;S.sheet=false});break;
     case"stat":S.stat=d.v;LS.set("stat",S.stat);render(true);break;

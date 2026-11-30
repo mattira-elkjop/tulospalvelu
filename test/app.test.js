@@ -10,7 +10,7 @@ const vm = require("vm");
 const SRC = fs.readFileSync(path.join(__dirname, "..", "src", "filapp", "app.js"), "utf8");
 const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
- saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
+ icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
@@ -453,4 +453,24 @@ test("smart hämtning: gamla oförändrade matcher hämtas inte om, ändrat resu
   assert.deepEqual([...A.score(matchByGid(A, 1001))], [3, 1]);
   await A.tpSync(true);
   assert.equal(reports(), before + 3, "full kontroll hämtar alla");
+});
+
+test("spelschema: alla kommande matcher och kalenderfil (.ics)", async () => {
+  const d = baseData();
+  d.games.push(game(1004, "05.01.2099", { GameStatus: 0, GameTime: "", HomeTeam: OPP, AwayTeam: TID, HomeTeamAbbrv: "Borta", AwayTeamAbbrv: "Hem", RinkName: "Hall; 2" }));
+  d.games[2].RinkName = "Hemmahallen";
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const up = A.upcoming();
+  assert.equal(up.length, 2);
+  assert.match(A.scheduleCard(), /Kommande matcher/);
+  const ics = A.icsText(up);
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
+  assert.match(ics, /BEGIN:VTIMEZONE\r\nTZID:Europe\/Helsinki/);
+  assert.match(ics, /DTSTART;TZID=Europe\/Helsinki:20990101T120000\r\nDTEND;TZID=Europe\/Helsinki:20990101T140000/);
+  assert.match(ics, /SUMMARY:Hem – Borta\r\n/);
+  assert.match(ics, /LOCATION:Hemmahallen/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20990105\r\nDTEND;VALUE=DATE:20990106/, "match utan tid blir heldag");
+  assert.match(ics, /LOCATION:Hall\\; 2/, "semikolon escapas");
+  assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 2);
 });
