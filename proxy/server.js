@@ -28,7 +28,9 @@ async function proxy(apiPath, search, res) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not allowed" }));
   }
-  const url = UPSTREAM + apiPath + search;
+  const sp = new URLSearchParams(search);
+  sp.delete("v"); // versionen är bara till för Workerns cache
+  const url = UPSTREAM + apiPath + (sp.toString() ? "?" + sp : "");
   const hit = cache.get(url);
   if (hit && Date.now() - hit.t < CACHE_MS) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });

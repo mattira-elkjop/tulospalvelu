@@ -1,0 +1,14 @@
+# Cloudflare Worker (proxy till tulospalvelu). Driftsätts automatiskt från GitHub när
+# Workern är kopplad till repot: Workers & Pages → tulospalvelu-proxy → Settings → Builds
+# → Connect (repo mattira-elkjop/tulospalvelu, gren main, deploy command: npx wrangler deploy).
+name = "tulospalvelu-proxy"
+main = "proxy/worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+# Cache för matchprotokoll (valfri men rekommenderad). Skapa ett KV-utrymme i Cloudflare
+# (Storage & Databases → KV → Create, t.ex. "tulospalvelu-cache"), ta bort # nedan och
+# klistra in dess id.
+# [[kv_namespaces]]
+# binding = "TP_CACHE"
+# id = "KLISTRA-IN-ID-HÄR"

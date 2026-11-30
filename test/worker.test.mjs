@@ -1,0 +1,49 @@
+// Tester för proxy/worker.js med fejkad KV och fejkad tulospalvelu. Kör: node --test test/
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../proxy/worker.js";
+
+function setup(body = '{"GamesUpdate":[{"Id":1}],"GameLogsUpdate":[{"Type":"Goal","Key":"Goal_1","x":"' + "y".repeat(60) + '"}]}') {
+  const store = new Map(), upstream = [];
+  const env = { TP_CACHE: { get: async k => store.get(k) ?? null, put: async (k, v) => void store.set(k, v) } };
+  const ctx = { waitUntil: p => p };
+  globalThis.fetch = async url => { upstream.push(url); return new Response(body, { status: 200 }); };
+  const call = (path, e = env) => worker.fetch(new Request("https://proxy.test/" + path), e, ctx);
+  return { store, upstream, env, call };
+}
+
+test("worker: blockerar andra sökvägar", async () => {
+  const { call } = setup();
+  assert.equal((await call("banners")).status, 404);
+});
+
+test("worker: versionerade protokoll cachas i KV och v skickas inte vidare", async () => {
+  const { call, upstream, store } = setup();
+  const r1 = await call("gamereport/getgamereportdata?gameid=1&season=2027&v=2-5-1-1");
+  assert.equal(r1.headers.get("x-cache"), "miss");
+  assert.equal(r1.headers.get("access-control-allow-origin"), "*");
+  assert.equal(upstream[0], "https://tulospalvelu.leijonat.fi/gamereport/getgamereportdata?gameid=1&season=2027");
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(store.size, 1);
+  const r2 = await call("gamereport/getgamereportdata?gameid=1&season=2027&v=2-5-1-1");
+  assert.equal(r2.headers.get("x-cache"), "hit");
+  assert.equal(upstream.length, 1, "andra anropet går inte till tulospalvelu");
+  await call("gamereport/getgamereportdata?gameid=1&season=2027&v=2-6-1-1");
+  assert.equal(upstream.length, 2, "ny version hämtas på nytt");
+});
+
+test("worker: utan KV eller utan version skickas allt vidare", async () => {
+  const { call, upstream, store } = setup();
+  const r = await call("gamereport/getgamereportdata?gameid=1&season=2027&v=x", {});
+  assert.equal(r.headers.get("x-cache"), "off");
+  await call("helpers/getgames?season=2027&subSerieId=1");
+  assert.equal(upstream.length, 2);
+  assert.equal(store.size, 0, "spelschemat cachas aldrig i KV");
+});
+
+test("worker: tomma protokoll sparas inte", async () => {
+  const { call, store } = setup('{"GamesUpdate":null,"GameLogsUpdate":null}');
+  await call("gamereport/getgamereportdata?gameid=9&season=2027&v=1");
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(store.size, 0);
+});

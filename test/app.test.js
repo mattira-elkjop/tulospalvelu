@@ -437,3 +437,20 @@ test("situationsfilter: powerplay och boxplay i utespelarlistan", async () => {
   const imp = A.parseImport(A.toCSV());
   assert.equal(imp.seasons[0].goals.filter(x => x.sh).length, 1, "boxplay följer med i CSV");
 });
+
+test("smart hämtning: gamla oförändrade matcher hämtas inte om, ändrat resultat hämtas", async () => {
+  const d = baseData();
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const reports = () => A.calls.filter(c => c === "gamereport/getgamereportdata").length;
+  const before = reports();
+  await A.tpSync(false);
+  assert.equal(reports(), before, "inga protokoll hämtas om när inget ändrats (matcherna är äldre än 3 dagar)");
+  d.games[0].HomeGoals = 3; // rättelse i tulospalvelu
+  d.reports[1001].push(goal("Goal_7", TID, 3, 2600, 3, 1, 5));
+  await A.tpSync(false);
+  assert.equal(reports(), before + 1, "matchen med ändrat resultat hämtas om");
+  assert.deepEqual([...A.score(matchByGid(A, 1001))], [3, 1]);
+  await A.tpSync(true);
+  assert.equal(reports(), before + 3, "full kontroll hämtar alla");
+});

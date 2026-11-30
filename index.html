@@ -780,7 +780,7 @@ function tpDataCard(){
   if(!s.tp)return `<div class="card"><h2>Tulospalvelu</h2><p class="note" style="margin:0 0 10px">${T("Den här säsongen är inte kopplad till tulospalvelu.","Tätä kautta ei ole yhdistetty tulospalveluun.")}</p><button class="btn primary" data-a="lk-link">${T("Koppla till tulospalvelu","Yhdistä tulospalveluun")}</button></div>`;
   const skip=s.tpSkip.length;
   return `<div class="card"><h2>Tulospalvelu</h2>
-    <p class="note" style="margin:0 0 12px">${T("Senast hämtat","Viimeksi haettu")}: ${s.tpAt?esc(new Date(s.tpAt).toLocaleString(loc(),{dateStyle:"medium",timeStyle:"short"})):T("aldrig","ei koskaan")}. ${T("Vanlig hämtning kontrollerar matcherna från de senaste 30 dagarna.","Tavallinen haku tarkistaa viimeisen 30 päivän ottelut.")}</p>
+    <p class="note" style="margin:0 0 12px">${T("Senast hämtat","Viimeksi haettu")}: ${s.tpAt?esc(new Date(s.tpAt).toLocaleString(loc(),{dateStyle:"medium",timeStyle:"short"})):T("aldrig","ei koskaan")}. ${T("Vanlig hämtning hämtar nya matcher, matcher från de senaste 3 dagarna och matcher vars resultat ändrats i tulospalvelu.","Tavallinen haku hakee uudet ottelut, viimeisen 3 päivän ottelut ja ottelut, joiden tulos on muuttunut tulospalvelussa.")}</p>
     <p style="display:grid;gap:8px;margin:0">
       <button class="btn" data-a="tp-full" ${S.sync?"disabled":""}>${T("Kontrollera hela säsongen","Tarkista koko kausi")}</button>
       ${skip?`<button class="btn" data-a="tp-unskip">${S.confirm==="unskip"?T("Säker? De hämtas vid nästa hämtning","Varma? Ne haetaan seuraavalla haulla"):T("Hämta bortvalda matcher igen","Hae pois valitut ottelut uudelleen")+" ("+skip+")"}</button>`:""}
@@ -992,7 +992,12 @@ async function readFile(file){
    via en proxy (proxy/worker.js, driftsatt på adressen nedan, eller proxy/server.js lokalt). */
 const TP_SITE="https://tulospalvelu.leijonat.fi/";
 const TP_DEFAULT_PROXY="https://tulospalvelu-proxy.matti-rantakangas.workers.dev/";
-const TP_RECENT_DAYS=30;
+const TP_RECENT_DAYS=3;
+/* Fingeravtryck för en match i spelschemat: ändras det hämtas protokollet om. */
+const tpFp=g=>[g.GameStatus,g.HomeGoals,g.AwayGoals,g.FinishedType].join("-");
+/* Version till Workerns cache: nya matcher och kontroller får ny version varje timme, äldre matcher
+   behåller samma version så länge resultatet inte ändras (då kan cachen delas av alla användare). */
+const tpVer=(g,fresh)=>tpFp(g)+(fresh?"-"+new Date().toISOString().slice(0,13).replace(/\D/g,""):"");
 function tpBase(){
   const p=String(LS.get("proxy","")||TP_DEFAULT_PROXY).trim();
   if(p)return p.replace(/\/*$/,"/");
@@ -1036,7 +1041,7 @@ function tpImportGame(s,g,rep,sum,added){
     [...s.goals,...s.ga].filter(x=>x.mid===m.id&&x.k&&x.ice.length).forEach(x=>keep.set(x.k,x.ice));
     ["goals","ga","pens"].forEach(k=>s[k]=s[k].filter(x=>x.mid!==m.id));
   }else{m={id:uid(),gid:g.GameID,players:[]};s.matches.push(m)}
-  m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=base;m.type="serie";delete m.nores;delete m.res;
+  m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=base;m.type="serie";m.fp=tpFp(g);delete m.nores;delete m.res;
   const roster=((home?sum.HomeTeamGameRoster:sum.AwayTeamGameRoster)||{}).Players||[];
   const jersey=new Map();
   roster.forEach(r=>{const p=tpPlayer(s,{tpid:r.PersonID,nr:r.JerseyNr,name:tpName(r.FirstName,r.LastName),role:r.RoleAbbrv},added);if(p)jersey.set(Number(r.JerseyNr),p.id)});
@@ -1240,13 +1245,15 @@ async function tpSync(full){
     /* Serier med protokoll */
     const cut=new Date(Date.now()-TP_RECENT_DAYS*864e5).toISOString().slice(0,10);
     const done=games.filter(g=>g.GameStatus===2&&!g.DeniedResults&&!g.DeniedStats&&!skip.has(g.GameID));
-    const noGk=new Set(s.matches.filter(m=>m.gid&&!m.nores&&!m.nostats&&(!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V)).map(m=>m.gid));
-    const todo=done.filter(g=>full||!have.has(g.GameID)||normDate(g.GameDate)>=cut||noGk.has(g.GameID));
+    const byGid=new Map(s.matches.filter(m=>m.gid).map(m=>[m.gid,m]));
+    const stale=m=>!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V;
+    /* Hämta bara om: ny match, ändrat resultat, spelad nyligen, äldre sparformat eller full kontroll */
+    const todo=done.filter(g=>{const m=byGid.get(g.GameID);return full||!m||m.fp!==tpFp(g)||normDate(g.GameDate)>=cut||stale(m)});
     for(const g of todo){
       n++;S.sync={msg:T(`Hämtar match ${n} av ${todo.length}…`,`Haetaan ottelua ${n}/${todo.length}…`)};render(true);
       const [rep,sum]=await Promise.all([
-        tp("gamereport/getgamereportdata",{gameid:g.GameID,season}),
-        tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0})]);
+        tp("gamereport/getgamereportdata",{gameid:g.GameID,season,v:tpVer(g,full||normDate(g.GameDate)>=cut||!byGid.has(g.GameID))}),
+        tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,full||normDate(g.GameDate)>=cut||!byGid.has(g.GameID))})]);
       if(!rep||!rep.GamesUpdate){noRep++;continue}
       const isNew=!have.has(g.GameID);
       if(isNew){const c=clashWith(g);if(c){conf.push({sid:s.id,g,rep,sum,mid:c.id});continue}}
