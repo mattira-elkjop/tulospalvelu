@@ -19,12 +19,12 @@ index.html                        kopia av appen för GitHub Pages (byggs av bui
 src/filapp/app.js                 all logik (redigera här)
 src/filapp/Lagets_poangliga.html  HTML + CSS, app.js klistras in av build.py
 src/filapp/build.py               python src/filapp/build.py
-test/app.test.js                  node --test test/  (kör app.js i en sandlåda mot fejkad tulospalvelu)
+test/app.test.js                  node --test test/*.test.js test/*.test.mjs  (kör app.js i en sandlåda mot fejkad tulospalvelu)
 proxy/worker.js                   Cloudflare Worker-proxy (driftsatt, se nedan)
 proxy/server.js                   lokal server + proxy: node proxy/server.js → http://localhost:8787
 ```
 
-Arbetsflöde: ändra `app.js` (och CSS i HTML-filen) → `python src/filapp/build.py` → `node --test test/` → commit → push. GitHub Pages uppdateras inom någon minut.
+Arbetsflöde: ändra `app.js` (och CSS i HTML-filen) → `python src/filapp/build.py` → `node --test test/*.test.js test/*.test.mjs` → commit → push. GitHub Pages uppdateras inom någon minut.
 
 ## Appen
 
@@ -146,7 +146,7 @@ Inget officiellt API, men öppna interna JSON-endpoints (GET, `accept: applicati
 
 - MIF U13: 14 matcher, 55–88. Spelade matcher, mål, assist och utvisningsminuter per spelare stämmer exakt mot tulospalvelus egna summeringar.
 - SV och FI, filter, skärmbildsläge, egen träningsmatch med resultat och U10 Leijonaliiga (schemamatcher, eget resultat och egna spelare som finns kvar efter ny hämtning) testade i webbläsaren mot riktig data. Inga JS-fel.
-- `node --test test/`: 17 tester (resultatmatcher U11–U12, förklaring för U10, matchvyns tidslinje och statistik, målvakter, hämtning, låsning och +/- som finns kvar, officiell +/-, krockval, filter och skärmbildsläge, serie utan resultat, dölja och koppla loss, CSV, språk, uträknad tabell, officiell tabell och serielista, straffläggning, powerplay och +/-).
+- `node --test test/*.test.js test/*.test.mjs`: 17 tester (resultatmatcher U11–U12, förklaring för U10, matchvyns tidslinje och statistik, målvakter, hämtning, låsning och +/- som finns kvar, officiell +/-, krockval, filter och skärmbildsläge, serie utan resultat, dölja och koppla loss, CSV, språk, uträknad tabell, officiell tabell och serielista, straffläggning, powerplay och +/-).
 - U20 SM-serien (Ässät): matcher, mål, assist, utvisningsminuter och +/- för alla 35 spelare stämmer exakt mot tulospalvelus serielista. Målvakter: matcher i mål, räddningar och insläppta stämmer exakt för alla tre mot `getgoalkeepers`. Målvaktsvinster = lagets vinster (U20 7, U13 4). Minuter per match: U13 45, U20 58–65 (målvakt ute i slutet, förlängning). MIF U13: den uträknade tabellen stämmer med matchsiffrorna.
 - Matchvy mot riktig data (MIF–Kraft 5–1): skott på mål stämmer (MIF 41 = Krafts 36 räddningar + 5 mål), Krafts målvaktsbyte vid 25:29 (2–0) delar insläppta 2 + 3. U11 (EVU Blue): 10 resultatmatcher, tabell med 24 lag. U10: 6 schemamatcher med förklaring. U20: "Efter straffläggning" och målvaktsbyten i tidslinjen.
 - **Inte testat på riktiga telefoner.**

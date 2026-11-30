@@ -14,7 +14,7 @@ Intern poängliga för juniorhockeylag, på svenska och finska. Appen hämtar ma
 ```
 node proxy/server.js          # appen på http://localhost:8787
 python src/filapp/build.py    # bygger HTML-filen och index.html från src/filapp/app.js
-node --test test/             # tester
+node --test test/*.test.js test/*.test.mjs             # tester
 ```
 
 Tulospalvelu har inget officiellt API och tillåter inte anrop från andra webbsidor (CORS). Därför går anropen via en liten proxy, [proxy/worker.js](proxy/worker.js), som körs som en gratis Cloudflare Worker. Anropen är odokumenterade och kan sluta fungera om tjänsten ändras.
