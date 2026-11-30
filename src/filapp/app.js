@@ -99,9 +99,10 @@ function fMatches(){
 const SITS=()=>({pp:T("Powerplay","Ylivoima"),sh:T("Boxplay","Alivoima")});
 const hasSit=s=>s.goals.some(x=>x.pp||x.sh);
 function fsit(){const s=cur();return s&&(S.fsit==="pp"||S.fsit==="sh")&&hasSit(s)&&view()==="lag"?S.fsit:""}
-function filterLabel(){
+/* noSit: utan läget (powerplay/boxplay), t.ex. på spelarsidan där läget inte används */
+function filterLabel(noSit){
   const t=ftype(),parts=[];
-  if(fsit())parts.push(SITS()[fsit()]);
+  if(!noSit&&fsit())parts.push(SITS()[fsit()]);
   if(t!=="all")parts.push(MT()[t][1]);
   if(S.fper!=="all")parts.push(T("senaste "+S.fper+" matcherna","viimeiset "+S.fper+" ottelua"));
   return parts.join(", ");
@@ -335,7 +336,7 @@ function streaks(games){
   return {cur:cur_,best,top};
 }
 function viewPlayer(p){
-  const s=cur(),games=playerGames(p),fl=filterLabel(),goalie=p.pos==="MV"||games.some(x=>x.gk);
+  const s=cur(),games=playerGames(p),fl=filterLabel(true),goalie=p.pos==="MV"||games.some(x=>x.gk);
   const tot=computeStats(fMatches()).find(x=>x.p.id===p.id)||{gp:0,g:0,a:0,pts:0,u:0,pm:0,ggp:0,sv:0,gga:0,gw:0,gsec:0};
   const kpi=(v,l)=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
   const back=`<button class="link" data-a="p-back">← ${T("Tillbaka","Takaisin")}</button>`;

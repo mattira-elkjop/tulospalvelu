@@ -519,3 +519,15 @@ test("spelarsida: match för match, svit, poängkurva och målvakt", async () =>
   const gk = byNr(A, 90)[0];
   assert.match(A.viewPlayer(gk), /Rädd%/);
 });
+
+test("spelarsidan visar inte lägesfiltret (powerplay) som etikett", async () => {
+  const d = baseData();
+  d.reports[1001][0].GoalType = "YV";
+  const A = makeApp(d);
+  await A.tpSync(false);
+  A.S.view = "lag"; A.S.fsit = "pp";
+  assert.match(A.viewLista(), /class="flt">Powerplay/, "listan visar läget");
+  const html = A.viewPlayer(byNr(A, 11)[0]);
+  assert.doesNotMatch(html, /class="flt">[^<]*Powerplay/, "spelarsidan visar det inte");
+  assert.match(html, /<b>2<\/b><span>Poäng/, "spelarsidans siffror gäller alla lägen");
+});
