@@ -145,7 +145,7 @@ function banner(){
 /* ---------- serien: tabell och spelarlista (från tulospalvelu) ---------- */
 const SKEY={pts:"pts",g:"g",a:"a",u:"u",pm:"pm"};
 const hasGk=s=>s.players.some(p=>p.pos==="MV"&&!p.hide)||s.matches.some(m=>m.gk&&m.gk.length);
-function views(){const s=cur(),v=[["lag",T("Utespelare","Pelaajat")]];if(hasGk(s))v.push(["mv",T("Målvakter","Maalivahdit")]);if(s.tpSeries&&s.tpSeries.length)v.push(["serie",T("Serien","Sarja")]);if(s.tpTable&&s.tpTable.rows.length)v.push(["tabell",T("Tabell","Taulukko")]);return v}
+function views(){const s=cur(),v=[["lag",T("Utespelare","Pelaajat")]];if(hasGk(s))v.push(["mv",T("Målvakter","Maalivahdit")]);if(s.matches.some(m=>score(m)))v.push(["team",T("Laget","Joukkue")]);if(s.tpSeries&&s.tpSeries.length)v.push(["serie",T("Serien","Sarja")]);if(s.tpTable&&s.tpTable.rows.length)v.push(["tabell",T("Tabell","Taulukko")]);return v}
 function view(){return views().some(([v])=>v===S.view)?S.view:"lag"}
 /* Rangordning i serien för en statistik (delad placering vid lika värde) */
 function seriesRanked(k){
@@ -237,11 +237,80 @@ function viewGoalies(){
   const ctrls=`${filterCtrls()}<div class="ctrls"><label><input type="checkbox" id="hide" ${S.hide?"checked":""}> ${T("Dölj målvakter utan matcher","Piilota maalivahdit ilman otteluita")}</label></div>${listButtons()}`;
   return viewSwitch()+levelInfo(s,true)+ctrls+card+`<p class="note">${T("Mat = matcher i mål. V = vinster (målvakten i mål vid det avgörande målet). Min = minuter i mål. % = räddningar delat med skott på mål. Mål i tom kasse och avgörande straffslag räknas inte. Statistiken kommer från matchprotokollen i tulospalvelu, så egna matcher saknar målvaktsstatistik.","O = ottelut maalissa. V = voitot (maalivahti maalissa ratkaisevan maalin aikana). Min = minuutit maalissa. % = torjunnat jaettuna maalia kohti laukauksilla. Tyhjiin maaleihin tehtyjä maaleja ja voittolaukauksia ei lasketa. Tilastot tulevat tulospalvelun otteluraporteista, joten omista otteluista ei ole maalivahtitilastoja.")}</p>`;
 }
+/* ---------- lagsida ----------
+   Allt räknas från matcherna i filtret (matchtyp, period). Hemma/borta, perioder, skott,
+   utvisningsminuter och specialteams kräver matchprotokoll (hämtade matcher). Antalet powerplay-
+   tillfällen räknas fram ur utvisningarna: varje utvisning på 2, 4 eller 5 min ger motståndaren ett
+   tillfälle, och utvisningar för båda lagen vid samma tid och med samma längd tar ut varandra. */
+function teamStats(ms){
+  const s=cur(),z=()=>({gp:0,w:0,t:0,l:0,gf:0,ga:0});
+  const R={...z(),home:z(),away:z(),per:[],ppg:0,ppo:0,ppga:0,pko:0,shg:0,shga:0,spGames:0,shots:0,shotsA:0,shotGames:0,pim:0,pimA:0,pimGames:0,form:[],best:null,worst:null};
+  ms.filter(m=>score(m)).sort((a,b)=>byDateDesc(b,a)).forEach(m=>{
+    const [f,a]=score(m),r=f>a?"w":f<a?"l":"t",sh=m.sheet;
+    R.gp++;R[r]++;R.gf+=f;R.ga+=a;R.form.push({m,f,a,r});
+    if(sh&&m.gid){const x=sh.home?R.home:R.away;x.gp++;x[r]++;x.gf+=f;x.ga+=a}
+    const d=f-a;if(!R.best||d>R.best.d)R.best={m,f,a,d};if(!R.worst||d<R.worst.d)R.worst={m,f,a,d};
+    if(sh&&sh.ps&&sh.ps.g&&sh.ps.g.length>1){
+      const n=Math.min(sh.ps.n||0,sh.ps.g.length-1),tot=sh.ps.g.length-1,o=v=>sh.home?v[0]:v[1],x=v=>sh.home?v[1]:v[0];
+      for(let i=0;i<n;i++){const g=pair(sh.ps.g[i]);if(!g)continue;R.per[i]=R.per[i]||{f:0,a:0,gp:0};R.per[i].f+=o(g);R.per[i].a+=x(g);R.per[i].gp++}
+      const sv=pair((sh.ps.sv||[])[tot]),gg=pair(sh.ps.g[tot]);
+      if(sv&&gg){R.shotGames++;R.shots+=x(sv)+o(gg);R.shotsA+=o(sv)+x(gg)}
+      const pm=pair((sh.ps.pim||[])[tot]);if(pm){R.pimGames++;R.pim+=o(pm);R.pimA+=x(pm)}
+    }
+    if(sh&&Array.isArray(sh.ev)&&locked(m)){
+      const own=sh.home?"h":"a",pens=sh.ev.filter(e=>e.k==="u"&&[2,4,5].includes(e.min)),key=e=>e.t+"|"+e.min;
+      const ownK=pens.filter(e=>e.s===own).map(key),oppK=pens.filter(e=>e.s!==own).map(key);
+      for(let i=ownK.length-1;i>=0;i--){const j=oppK.indexOf(ownK[i]);if(j>-1){oppK.splice(j,1);ownK.splice(i,1)}}
+      R.spGames++;R.ppo+=oppK.length;R.pko+=ownK.length;
+      R.ppg+=s.goals.filter(x=>x.mid===m.id&&x.pp).length;R.ppga+=s.ga.filter(x=>x.mid===m.id&&x.pp).length;
+      R.shg+=s.goals.filter(x=>x.mid===m.id&&x.sh).length;R.shga+=s.ga.filter(x=>x.mid===m.id&&x.sh).length;
+    }
+  });
+  R.form=R.form.slice(-5).reverse();
+  return R;
+}
+const pctTxt=(a,b)=>b?fmtPct(a/b)+" %":"–";
+const avg=(a,b)=>b?(a/b).toFixed(1).replace(".",","):"–";
+function viewTeam(){
+  const s=cur(),R=teamStats(fMatches()),fl=filterLabel(),res={w:T("V","V"),t:T("O","T"),l:T("F","H")};
+  const kpi=(v,l)=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+  const opp=m=>esc(m.opp||"–");
+  const cards=[];
+  cards.push(`<div class="card"><div class="kpis">${kpi(R.gp,T("Matcher","Ottelut"))}${kpi(`${R.w}–${R.t}–${R.l}`,T("V–O–F","V–T–H"))}${kpi(`${R.gf}–${R.ga}`,T("Mål","Maalit"))}${kpi(pctTxt(R.w,R.gp),T("Vinster","Voitot"))}</div></div>`);
+  if(R.form.length)cards.push(`<div class="card"><h2>${T("Form","Vire")} <span class="mu" style="font-size:14px;text-transform:none">${T("senaste","viimeiset")} ${R.form.length}</span></h2>
+    <div class="form">${R.form.map(x=>`<div class="fm"><span class="res ${x.r==="w"?"W":x.r==="l"?"L":"T"}">${res[x.r]}</span><b>${x.f}–${x.a}</b><small>${opp(x.m)}</small></div>`).join("")}</div></div>`);
+  const split=[["home",T("Hemma","Kotona")],["away",T("Borta","Vieraissa")]].filter(([k])=>R[k].gp);
+  if(split.length)cards.push(`<div class="card"><h2>${T("Hemma och borta","Koti ja vieras")}</h2><table class="pt"><thead><tr><th></th><th>${T("M","O")}</th><th>V</th><th>${T("O","T")}</th><th>${T("F","H")}</th><th>${T("Mål","Maalit")}</th></tr></thead><tbody>
+    ${split.map(([k,l])=>`<tr class="${k==="home"?"h":"a"}"><td>${l}</td><td>${R[k].gp}</td><td>${R[k].w}</td><td>${R[k].t}</td><td>${R[k].l}</td><td>${R[k].gf}–${R[k].ga}</td></tr>`).join("")}</tbody></table></div>`);
+  if(R.per.length)cards.push(`<div class="card"><h2>${T("Mål per period","Maalit erittäin")}</h2><table class="pt"><thead><tr><th></th>${R.per.map((_,i)=>`<th>${i<3?i+1:T("FL","JA")}</th>`).join("")}</tr></thead><tbody>
+    <tr class="own"><td>${T("Gjorda","Tehdyt")}</td>${R.per.map(x=>`<td>${x.f}</td>`).join("")}</tr><tr><td>${T("Insläppta","Päästetyt")}</td>${R.per.map(x=>`<td>${x.a}</td>`).join("")}</tr></tbody></table></div>`);
+  if(R.spGames&&(R.ppo||R.pko))cards.push(`<div class="card"><h2>${T("Specialteams","Erikoistilanteet")}</h2>
+    <div class="kpis two">${kpi(pctTxt(R.ppg,R.ppo),T("Powerplay","Ylivoima"))}${kpi(pctTxt(R.pko-R.ppga,R.pko),T("Boxplay","Alivoima"))}</div>
+    <p class="note">${T(`Powerplay: ${R.ppg} mål på ${R.ppo} tillfällen. Boxplay: ${R.pko-R.ppga} av ${R.pko} utan insläppt mål.`,`Ylivoima: ${R.ppg} maalia ${R.ppo} tilanteesta. Alivoima: ${R.pko-R.ppga}/${R.pko} ilman päästettyä maalia.`)}${R.shg||R.shga?" "+T(`Mål i boxplay: ${R.shg} gjorda, ${R.shga} insläppta.`,`Alivoimamaalit: ${R.shg} tehtyä, ${R.shga} päästettyä.`):""}
+    ${T("Tillfällena räknas fram ur utvisningarna i protokollen, så siffrorna är ungefärliga.","Tilanteet lasketaan pöytäkirjojen jäähyistä, joten luvut ovat suuntaa antavia.")}</p></div>`);
+  if(R.shotGames||R.pimGames)cards.push(`<div class="card"><h2>${T("Per match","Per ottelu")}</h2><table class="pt"><thead><tr><th></th><th>${esc(s.tp&&s.tp.abbr||s.lag)}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
+    ${R.shotGames?`<tr><td>${T("Skott på mål","Laukaukset maalia kohti")}</td><td>${avg(R.shots,R.shotGames)}</td><td>${avg(R.shotsA,R.shotGames)}</td></tr><tr><td>${T("Räddnings%","Torjunta-%")}</td><td>${pctTxt(R.shotsA-R.ga*R.shotGames/Math.max(1,R.gp),R.shotsA)}</td><td>${pctTxt(R.shots-R.gf*R.shotGames/Math.max(1,R.gp),R.shots)}</td></tr>`:""}
+    ${R.pimGames?`<tr><td>${T("Utvisningsminuter","Jäähyminuutit")}</td><td>${avg(R.pim,R.pimGames)}</td><td>${avg(R.pimA,R.pimGames)}</td></tr>`:""}</tbody></table></div>`);
+  if(R.best&&R.gp>1)cards.push(`<div class="card"><p style="margin:0">${T("Största vinst","Suurin voitto")}: ${R.best.d>0?`<b>${R.best.f}–${R.best.a}</b> ${T("mot","vastaan")} ${opp(R.best.m)}`:"–"}<br>${T("Största förlust","Suurin tappio")}: ${R.worst.d<0?`<b>${R.worst.f}–${R.worst.a}</b> ${T("mot","vastaan")} ${opp(R.worst.m)}`:"–"}</p></div>`);
+  const head=`<div class="banner" ${S.shot?'data-a="unshot"':''}><h1>${esc(s.lag)} · ${T("Laget","Joukkue")}</h1><p>${esc([s.serie,s.sasong].filter(Boolean).join(" · "))}${fl?`<br><b class="flt">${esc(fl)}</b>`:""}</p></div>`;
+  const body=`<div class="teamwrap">${head}<div class="teambody">${cards.join("")||`<div class="card empty">${T("Inga spelade matcher i filtret.","Ei pelattuja otteluita suodattimessa.")}</div>`}</div></div>`;
+  if(S.shot)return body+`<div class="hint"><span>${T("Tryck på rubriken för att avsluta","Lopeta napauttamalla otsikkoa")}</span></div>`;
+  return viewSwitch()+filterCtrls()+listButtons()+body;
+}
+function teamShareText(){
+  const s=cur(),R=teamStats(fMatches());
+  return [s.lag+" · "+T("Laget","Joukkue"),[s.serie,s.sasong,filterLabel()].filter(Boolean).join(" · "),"",
+    `${R.gp} ${T("matcher","ottelua")}: ${R.w}–${R.t}–${R.l}, ${T("mål","maalit")} ${R.gf}–${R.ga}`,
+    R.form.length?T("Form: ","Vire: ")+R.form.map(x=>x.f+"–"+x.a).join(", "):"",
+    R.ppo?`${T("Powerplay","Ylivoima")} ${pctTxt(R.ppg,R.ppo)} (${R.ppg}/${R.ppo})`:"",
+    R.pko?`${T("Boxplay","Alivoima")} ${pctTxt(R.pko-R.ppga,R.pko)} (${R.pko-R.ppga}/${R.pko})`:""].filter(x=>x!=="").join("\n");
+}
 function viewLista(){
   const s=cur();if(!s)return emptyState();
   if(view()==="tabell")return viewTable();
   if(view()==="serie")return viewSeries();
   if(view()==="mv")return viewGoalies();
+  if(view()==="team")return viewTeam();
   const k=statKey(),rows=leaderboard(),sit=fsit();
   const showRank=!sit&&s.tpSeries&&s.tpSeries.length&&S.fper==="all"&&ftype()!=="tr"&&ftype()!=="cup"&&SKEY[k];
   const cols=[["gp",T("Mat","O")],["g",T("Mål","M")],["a",T("Ass","S")],["pts","P"]];if(!sit){cols.push(["u",T("Utv","RM")]);if(s.pm)cols.push(["pm","+/-"])}
@@ -1256,6 +1325,7 @@ function shareText(){
     let rows=seriesRanked(kk);if(S.hide)rows=rows.filter(r=>kk==="pm"?r.gp>0:(r[kk]||0)>0);if(S.sown)rows=rows.filter(r=>r.tid===s.tp.tid);if(S.top!=="alla")rows=rows.slice(0,Number(S.top));
     return [(s.serie||s.lag)+" · "+TITLES()[kk],T("Hela serien","Koko sarja")+" · "+(s.sasong||""),"",...rows.map(r=>r.rank+". "+r.n+" ("+r.t+") "+(kk==="pm"?fmtPM(r.pm):(r[kk]||0)))].join("\n");
   }
+  if(v==="team")return teamShareText();
   if(v==="mv")return [s.lag+" · "+T("Målvakter","Maalivahdit"),[s.serie,s.sasong,filterLabel()].filter(Boolean).join(" · "),"",...goalieRows().map(r=>r.rank+". "+r.p.name+" (#"+r.p.nr+") "+fmtPct(r.pct)+" %, "+r.gw+" "+T("vinster","voittoa")+", "+r.ggp+" "+T("m","o")+", "+r.min+" min")].join("\n");
   return ownShareText();
 }

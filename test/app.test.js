@@ -10,7 +10,7 @@ const vm = require("vm");
 const SRC = fs.readFileSync(path.join(__dirname, "..", "src", "filapp", "app.js"), "utf8");
 const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
- icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
+ teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
@@ -243,7 +243,7 @@ test("serietabell uträknad från alla lags matcher (inget extra anrop)", async 
   assert.equal(t.official, false);
   // Hem: V + O = 3 p, Tredje: V = 2 p, Borta: O + F + F = 1 p
   assert.deepEqual(plain(t.rows.map(r => [r.rank, r.name, r.gp, r.pts])), [[1, "Hem", 2, 3], [2, "Tredje", 1, 2], [3, "Borta", 3, 1]]);
-  assert.deepEqual(plain(A.views().map(v => v[0])), ["lag", "mv", "tabell"], "ingen Hela serien-vy utan serielista");
+  assert.deepEqual(plain(A.views().map(v => v[0])), ["lag", "mv", "team", "tabell"], "ingen Hela serien-vy utan serielista");
   A.S.view = "tabell";
   const html = A.viewLista();
   assert.match(html, /class="row own"/, "eget lag markerat");
@@ -265,7 +265,7 @@ test("serie med statistik: officiell tabell, hela serien och egna spelares place
   const s = A.cur();
   assert.equal(s.tpTable.official, true);
   assert.deepEqual(plain(s.tpTable.rows.map(r => [r.rank, r.name, r.w, r.l, r.pts])), [[1, "Borta", 2, 0, 5], [2, "Hem", 1, 1, 4]]);
-  assert.deepEqual(plain(A.views().map(v => v[0])), ["lag", "mv", "serie", "tabell"]);
+  assert.deepEqual(plain(A.views().map(v => v[0])), ["lag", "mv", "team", "serie", "tabell"]);
   // Egen lista: #5 (tpid 1) har 2 p och är 2:a av 4 i serien
   assert.deepEqual({ ...A.seriesRankOf(1, "pts") }, { rank: 2, of: 4 });
   assert.match(A.viewLista(), /Serien 2\/4/);
@@ -473,4 +473,27 @@ test("spelschema: alla kommande matcher och kalenderfil (.ics)", async () => {
   assert.match(ics, /DTSTART;VALUE=DATE:20990105\r\nDTEND;VALUE=DATE:20990106/, "match utan tid blir heldag");
   assert.match(ics, /LOCATION:Hall\\; 2/, "semikolon escapas");
   assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 2);
+});
+
+test("lagsida: rekord, form, hemma/borta, perioder och specialteams", async () => {
+  const d = baseData();
+  // 1001: Hem 2–1 (hemma). Motståndaren tar utvisning vid 300 (powerplay för Hem) och Hem gör PP-mål.
+  d.reports[1001][0].GoalType = "YV";
+  d.reports[1001] = d.reports[1001].filter(x => x.Type !== "Penalty").concat(pen(OPP, 60, 33, 2), pen(TID, 900, 11, 2), pen(OPP, 900, 44, 2));
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const R = A.teamStats(A.cur().matches);
+  assert.deepEqual([R.gp, R.w, R.t, R.l, R.gf, R.ga], [2, 1, 1, 0, 3, 2]);
+  assert.deepEqual([R.home.gp, R.away.gp], [2, 0]);
+  assert.equal(R.form.length, 2);
+  assert.equal(R.ppo, 1, "två samtidiga utvisningar tar ut varandra, en ger powerplay");
+  assert.equal(R.ppg, 1);
+  assert.equal(R.pko, 1, "lagstraffet i 1002 ger motståndaren powerplay");
+  assert.equal(R.ppga, 0);
+  A.S.view = "team";
+  const html = A.viewLista();
+  assert.match(html, /Hemma och borta/);
+  assert.match(html, /100,0 %/, "powerplay 1 av 1");
+  A.S.shot = true;
+  assert.doesNotMatch(A.viewLista(), /data-a="view"|id="f-per"/);
 });
