@@ -52,7 +52,16 @@ http
   .createServer((req, res) => {
     const u = new URL(req.url, "http://localhost");
     if (u.pathname.startsWith("/api/")) return proxy(u.pathname.slice(5), u.search, res);
-    if (u.pathname !== "/") {
+    const STATIC = { "/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript" };
+    const file = STATIC[u.pathname] ? u.pathname.slice(1) : /^\/icons\/[a-z0-9-]+\.png$/.test(u.pathname) ? u.pathname.slice(1) : null;
+    if (file) {
+      return fs.readFile(path.join(__dirname, "..", file), (err, data) => {
+        if (err) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { "content-type": STATIC[u.pathname] || "image/png", "cache-control": "no-store" });
+        res.end(data);
+      });
+    }
+    if (u.pathname !== "/" && u.pathname !== "/index.html") {
       res.writeHead(404);
       return res.end();
     }

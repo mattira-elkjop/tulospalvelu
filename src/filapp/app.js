@@ -557,7 +557,7 @@ function tpDataCard(){
 function viewData(){
   if(S.link)return linkCard();
   const when=D.last?new Date(D.last).toLocaleString(loc(),{dateStyle:"medium",timeStyle:"short"}):T("aldrig","ei koskaan");
-  return `${tpDataCard()}<div class="card"><h2>${T("Säkerhetskopia","Varmuuskopio")}</h2>
+  return `${installCard()}${tpDataCard()}<div class="card"><h2>${T("Säkerhetskopia","Varmuuskopio")}</h2>
     <p style="margin:0 0 6px">${T("Senast sparad som fil","Viimeksi tallennettu tiedostoon")}: <b>${esc(when)}</b><br>${D.changes||0} ${T("egna ändringar sedan dess.","omaa muutosta sen jälkeen.")}</p>
     ${storageOK?"":`<p class="warn">${T("Den här webbläsaren kan inte spara data mellan besök. Spara en fil efter varje matchdag.","Tämä selain ei voi tallentaa tietoja käyntien välillä. Tallenna tiedosto jokaisen pelipäivän jälkeen.")}</p>`}
     <p style="display:grid;gap:8px;margin:0"><button class="btn primary" data-a="exp-share">${T("Dela fil (WhatsApp m.m.)","Jaa tiedosto (WhatsApp ym.)")}</button><button class="btn" data-a="exp-dl">${T("Spara som CSV-fil","Tallenna CSV-tiedostona")}</button></p>
@@ -1224,6 +1224,30 @@ async function copyText(){
     const ta=document.createElement("textarea");ta.value=t;ta.className="in";ta.rows=10;ta.style.marginTop="12px";ta.readOnly=true;$("#app").insertBefore(ta,$(".nav"));ta.focus();ta.select()}
 }
 
+/* ---------- installerbar app (PWA) ----------
+   Service workern (sw.js) registreras bara när appen körs från en webbadress (GitHub Pages eller
+   lokalt), inte när HTML-filen öppnas som fil. Beständig lagring gör att webbläsaren inte rensar
+   datan när utrymmet tar slut. */
+let installEvt=null;
+const isStandalone=()=>{try{return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true}catch(e){return false}};
+const isIOS=()=>/iphone|ipad|ipod/i.test((typeof navigator!=="undefined"&&navigator.userAgent)||"");
+if(typeof window!=="undefined"&&window.addEventListener){
+  window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvt=e;render()});
+  window.addEventListener("appinstalled",()=>{installEvt=null;toast(T("Appen är installerad.","Sovellus on asennettu."));render(true)});
+}
+if(typeof navigator!=="undefined"&&"serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+}
+function installCard(){
+  if(isStandalone()||!/^https?:$/.test(location.protocol))return "";
+  const how=installEvt?`<button class="btn primary" style="width:100%" data-a="install">${T("Installera appen","Asenna sovellus")}</button>`
+    :isIOS()?`<p class="note" style="margin:0">${T("I Safari: tryck på Dela-knappen och välj Lägg till på hemskärmen.","Safarissa: paina Jaa-painiketta ja valitse Lisää Koti-valikkoon.")}</p>`
+    :`<p class="note" style="margin:0">${T("Öppna webbläsarens meny (⋮) och välj Installera app eller Lägg till på startskärmen.","Avaa selaimen valikko (⋮) ja valitse Asenna sovellus tai Lisää aloitusnäytölle.")}</p>`;
+  return `<div class="card"><h2>${T("Appen på hemskärmen","Sovellus aloitusnäytölle")}</h2>
+    <p class="note" style="margin:0 0 10px">${T("Installerad får appen en egen ikon, öppnas utan adressfält och kan öppnas utan nät. Datan sparas också säkrare, särskilt på iPhone.","Asennettuna sovellus saa oman kuvakkeen, avautuu ilman osoiteriviä ja toimii ilman verkkoa. Tiedot myös säilyvät varmemmin, erityisesti iPhonessa.")}</p>${how}</div>`;
+}
+
 /* ---------- klick och inmatning ---------- */
 document.addEventListener("click",ev=>{
   const el=ev.target.closest("[data-a]");if(!el)return;
@@ -1233,6 +1257,7 @@ document.addEventListener("click",ev=>{
   const s=cur(),e=S.ev,f=S.mform;
   switch(a){
     case"lang":LANG=d.v;LS.set("lang",LANG);render(true);break;
+    case"install":if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render(true)})}break;
     case"tab":go(()=>{if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.edit=null;S.csvText=null;S.sheet=false});break;
     case"stat":S.stat=d.v;LS.set("stat",S.stat);render(true);break;
     case"view":S.view=d.v;LS.set("view",S.view);render(true);break;
