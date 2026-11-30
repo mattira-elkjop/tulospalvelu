@@ -9,6 +9,7 @@
 <style>
 /* Layout: en kolumn, mobil först. Banderoll + tabell är det som delas som skärmbild. */
 :root{
+  --home:#1F5FBF; --home-ink:#FFFFFF; --away:#D9711F; --away-ink:#FFFFFF;
   --ink:#0B2545; --paper:#EEF3F8; --card:#FFFFFF; --muted:#5B6B82; --line:#D8E0EB;
   --accent:#1F5FBF; --accent-ink:#FFFFFF; --hi:#FFE9A8; --band:#F4F7FB; --head:#13315C;
   --banner:#0B2545; --banner-ink:#FFFFFF; --banner-sub:#A9B8CE; --totals:#E3ECF7; --bar:#8FB1E8;
@@ -23,9 +24,11 @@
     --accent:#6FA3FF; --accent-ink:#06142A; --hi:#4A3F14; --band:#162A44; --head:#1B3A66;
     --banner:#17335A; --banner-ink:#FFFFFF; --banner-sub:#A9B8CE; --totals:#1B3253; --bar:#3F6FB8;
     --danger:#FF8A8A; --ok:#7BD08A; color-scheme:dark;
+    --home:#6FA3FF; --home-ink:#06142A; --away:#F2A65A; --away-ink:#2B1300;
   }
 }
 :root[data-theme="dark"]{
+  --home:#6FA3FF; --home-ink:#06142A; --away:#F2A65A; --away-ink:#2B1300;
   --ink:#E8EEF7; --paper:#0A1626; --card:#12233A; --muted:#93A4BC; --line:#243752;
   --accent:#6FA3FF; --accent-ink:#06142A; --hi:#4A3F14; --band:#162A44; --head:#1B3A66;
   --banner:#17335A; --banner-ink:#FFFFFF; --banner-sub:#A9B8CE; --totals:#1B3253; --bar:#3F6FB8;
@@ -169,32 +172,53 @@ h3.sec{font:700 17px var(--font-d);text-transform:uppercase;letter-spacing:.03em
 .mhead .mdate{font-size:13px;color:var(--muted);text-transform:capitalize;margin-bottom:8px}
 .mrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
 .mrow .tn{font:700 20px/1.1 var(--font-d);overflow-wrap:anywhere}
-.mrow .tn.own{color:var(--accent)}
+.mrow .tn.th{color:var(--home)}
+.mrow .tn.ta{color:var(--away)}
+.mrow .tn .our{display:block;font:600 11px var(--font-b);color:var(--muted);margin-top:3px;letter-spacing:.02em}
+.mlegend{margin-top:8px;font-size:12px;color:var(--muted);display:flex;justify-content:center;align-items:center;gap:6px}
+.mlegend .dot{margin-left:6px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px}
+.dot.dh{background:var(--home)}.dot.da{background:var(--away)}
 .msc{font:700 44px/1 var(--font-d);font-variant-numeric:tabular-nums;white-space:nowrap}
 .msc span{margin:0 6px;color:var(--muted)}
 .mstat{margin-top:8px;font-weight:600;font-size:14px}
 .minfo{margin-top:4px;font-size:13px;color:var(--muted)}
 .seg.mtabs{margin:0 0 10px}
 h3.sec.tlh{margin:14px 0 6px}
-.tl{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:8px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:6px}
-.tl.own{box-shadow:inset 4px 0 0 var(--accent)}
+.tl{display:grid;grid-template-columns:46px minmax(0,1fr) auto;grid-template-areas:"t b r";gap:8px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:6px}
+.tl .tt{grid-area:t}.tl .tb{grid-area:b}.tl .tr{grid-area:r}
+.tl.h{box-shadow:inset 5px 0 0 var(--home);padding-left:14px;margin-right:22px}
+.tl.a{box-shadow:inset -5px 0 0 var(--away);padding-right:14px;margin-left:22px;grid-template-columns:auto minmax(0,1fr) 46px;grid-template-areas:"r b t"}
+.tl.a .tb{text-align:right}
+.tl.a .tt{text-align:right}
+.tl.a .tr{align-items:flex-start}
+.tl .tlab{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tl.a .tlab{justify-content:flex-end;flex-direction:row-reverse}
 .tl .tt{font:700 16px var(--font-d);font-variant-numeric:tabular-nums;color:var(--muted);padding-top:2px}
 .tl .tb{min-width:0}
 .tl .tb b{display:block}
 .tl .tb small{display:block;color:var(--muted);font-size:13px}
-.tl .tm2{font-size:12px;color:var(--muted);font-weight:600}
+.tl .tm2{font:700 12px var(--font-d);letter-spacing:.03em;padding:2px 7px;border-radius:6px}
+.tl.h .tm2{background:var(--home);color:var(--home-ink)}
+.tl.a .tm2{background:var(--away);color:var(--away-ink)}
 .tl .tr{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .tl .tsc{font:700 20px var(--font-d);font-variant-numeric:tabular-nums}
-.tl .tag{font:700 12px var(--font-d);letter-spacing:.06em;padding:2px 7px;border-radius:6px;margin-right:6px;background:var(--accent);color:var(--accent-ink)}
-.tl .tag.ga{background:var(--muted);color:var(--paper)}
-.tl .tag.u{background:var(--danger);color:var(--paper)}
-.tl .tag.gk{background:var(--line);color:var(--ink)}
+.tl .tag{font:700 12px var(--font-d);letter-spacing:.06em;padding:1px 6px;border-radius:6px;border:1.5px solid var(--line);color:var(--ink);background:transparent}
+.tl.h .tag.goal{border-color:var(--home);color:var(--home)}
+.tl.a .tag.goal{border-color:var(--away);color:var(--away)}
+.tl .tag.ga{color:var(--muted)}
+.tl .tag.u{border-color:var(--danger);color:var(--danger)}
+.tl .tag.gk{color:var(--muted)}
+.tl.h .tsc b{color:var(--home)}
 table.pt{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
 table.pt th,table.pt td{padding:5px 4px;text-align:center;border-bottom:1px solid var(--line)}
 table.pt th:first-child,table.pt td:first-child{text-align:left}
 table.pt th{color:var(--muted);font:700 12px var(--font-d);text-transform:uppercase}
 table.pt tr.ps td{font:700 12px var(--font-d);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding-top:12px;border-bottom:0}
 table.pt tr.own td{font-weight:700}
+table.pt tr.h td:first-child::before,table.pt tr.a td:first-child::before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:0}
+table.pt tr.h td:first-child::before{background:var(--home)}
+table.pt tr.a td:first-child::before{background:var(--away)}
 .win{color:var(--ok);font-size:12px}
 .table.solo{border-top:1px solid var(--line);border-radius:16px}
 .card.info{box-shadow:inset 4px 0 0 var(--accent)}
@@ -540,8 +564,10 @@ function matchHeader(m){
   const ft=sh&&sh.ft,status=!sc?T("Inget resultat","Ei tulosta"):ft===2?T("Efter förlängning","Jatkoajalla"):ft===3?T("Efter straffläggning","Voittolaukauksin"):T("Slut","Päättynyt");
   const per=sh&&sh.ps&&sh.ps.n?sh.ps.g.slice(0,sh.ps.n).map(x=>String(x).replace("-","–")).join(", "):"";
   const info=[sh&&sh.time,sh&&sh.rink,sh&&sh.spec?sh.spec+" "+T("åskådare","katsojaa"):""].filter(Boolean).join(" · ");
+  const ourTag=`<small class="our">${T("Vårt lag","Oma joukkue")}</small>`;
   return `<div class="card mhead"><div class="mdate">${esc(fmtDate(m.date))} · ${esc(MT()[mtype(m)][0])}</div>
-    <div class="mrow"><div class="tn ${home?"own":""}">${esc(hn)}</div><div class="msc">${hs==null?"–":hs}<span>–</span>${as==null?"–":as}</div><div class="tn ${home?"":"own"}">${esc(an)}</div></div>
+    <div class="mrow"><div class="tn th">${esc(hn)}${home?ourTag:""}</div><div class="msc">${hs==null?"–":hs}<span>–</span>${as==null?"–":as}</div><div class="tn ta">${esc(an)}${home?"":ourTag}</div></div>
+    <div class="mlegend"><span class="dot dh"></span>${T("Hemma","Koti")} <span class="dot da"></span>${T("Borta","Vieras")}</div>
     <div class="mstat">${esc(status)}${per?` <span class="mu">(${esc(per)})</span>`:""}</div>${info?`<div class="minfo">${esc(info)}</div>`:""}</div>`;
 }
 function sheetTimeline(m){
@@ -556,7 +582,7 @@ function sheetTimeline(m){
     if(e.k==="g"){
       if(e.miss){tag=`<span class="tag ga">${T("STRAFFSLAG","RL")}</span>`;main=who(e.nr,e.n);sub=T("Ej mål","Ei maalia")}
       else{
-        tag=`<span class="tag ${mine?"":"ga"}">${T("MÅL","MAALI")}</span>`;main=who(e.nr,e.n);
+        tag=`<span class="tag goal">${T("MÅL","MAALI")}</span>`;main=who(e.nr,e.n);
         const as=[e.a1,e.a2].filter(Boolean).map(a=>who(a[0],a[1])).join(", ");
         sub=[as?T("Assist: ","Syötöt: ")+as:"",gtText(e.gt)].filter(Boolean).join(" · ");
         sc=`${e.sc[0]}–${e.sc[1]}`;
@@ -572,14 +598,14 @@ function sheetTimeline(m){
       main=e.x==="change"?T("Målvaktsbyte","Maalivahdin vaihto"):e.x==="out"?T("Målvakten ut","Maalivahti pois"):T("Målvakten tillbaka","Maalivahti takaisin");
       sub=e.x==="change"?`${who(e.nr,e.n)} ${T("in för","tilalle")} #${e.pnr}`:e.x==="out"?T("Extra utespelare","Lisähyökkääjä"):who(e.nr,e.n);
     }
-    out+=`<div class="tl ${mine?"own":""}"><div class="tt">${mmss(e.t)}</div><div class="tb"><div>${tag}<span class="tm2">${esc(team)}</span></div><b>${main}</b>${sub?`<small>${sub}</small>`:""}</div><div class="tr">${sc?`<span class="tsc">${sc}</span>`:""}${btn}</div></div>`;
+    out+=`<div class="tl ${e.s}${mine?" own":""}"><div class="tt">${mmss(e.t)}</div><div class="tb"><div class="tlab"><span class="tm2">${esc(team)}</span>${tag}</div><b>${main}</b>${sub?`<small>${sub}</small>`:""}</div><div class="tr">${sc?`<span class="tsc">${sc}</span>`:""}${btn}</div></div>`;
   });
   return out||`<div class="card empty">${T("Inga händelser i protokollet.","Pöytäkirjassa ei ole tapahtumia.")}</div>`;
 }
 function sheetStats(m){
   const sh=m.sheet,ps=sh.ps||{};
   let html="";
-  const tr=sd=>(sd==="h")===sh.home?' class="own"':"";
+  const tr=sd=>` class="${sd}${(sd==="h")===sh.home?" own":""}"`;
   if(ps.g&&ps.g.length>1){
     const n=Math.min(ps.n||ps.g.length-1,ps.g.length-1),idx=[...Array(n).keys(),ps.g.length-1];
     const cols=idx.map((i,k)=>k===idx.length-1?"Tot":i<3?String(i+1):i===3?T("FL","JA"):T("SL","VL"));

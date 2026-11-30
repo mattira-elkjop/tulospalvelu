@@ -332,8 +332,10 @@ function matchHeader(m){
   const ft=sh&&sh.ft,status=!sc?T("Inget resultat","Ei tulosta"):ft===2?T("Efter förlängning","Jatkoajalla"):ft===3?T("Efter straffläggning","Voittolaukauksin"):T("Slut","Päättynyt");
   const per=sh&&sh.ps&&sh.ps.n?sh.ps.g.slice(0,sh.ps.n).map(x=>String(x).replace("-","–")).join(", "):"";
   const info=[sh&&sh.time,sh&&sh.rink,sh&&sh.spec?sh.spec+" "+T("åskådare","katsojaa"):""].filter(Boolean).join(" · ");
+  const ourTag=`<small class="our">${T("Vårt lag","Oma joukkue")}</small>`;
   return `<div class="card mhead"><div class="mdate">${esc(fmtDate(m.date))} · ${esc(MT()[mtype(m)][0])}</div>
-    <div class="mrow"><div class="tn ${home?"own":""}">${esc(hn)}</div><div class="msc">${hs==null?"–":hs}<span>–</span>${as==null?"–":as}</div><div class="tn ${home?"":"own"}">${esc(an)}</div></div>
+    <div class="mrow"><div class="tn th">${esc(hn)}${home?ourTag:""}</div><div class="msc">${hs==null?"–":hs}<span>–</span>${as==null?"–":as}</div><div class="tn ta">${esc(an)}${home?"":ourTag}</div></div>
+    <div class="mlegend"><span class="dot dh"></span>${T("Hemma","Koti")} <span class="dot da"></span>${T("Borta","Vieras")}</div>
     <div class="mstat">${esc(status)}${per?` <span class="mu">(${esc(per)})</span>`:""}</div>${info?`<div class="minfo">${esc(info)}</div>`:""}</div>`;
 }
 function sheetTimeline(m){
@@ -348,7 +350,7 @@ function sheetTimeline(m){
     if(e.k==="g"){
       if(e.miss){tag=`<span class="tag ga">${T("STRAFFSLAG","RL")}</span>`;main=who(e.nr,e.n);sub=T("Ej mål","Ei maalia")}
       else{
-        tag=`<span class="tag ${mine?"":"ga"}">${T("MÅL","MAALI")}</span>`;main=who(e.nr,e.n);
+        tag=`<span class="tag goal">${T("MÅL","MAALI")}</span>`;main=who(e.nr,e.n);
         const as=[e.a1,e.a2].filter(Boolean).map(a=>who(a[0],a[1])).join(", ");
         sub=[as?T("Assist: ","Syötöt: ")+as:"",gtText(e.gt)].filter(Boolean).join(" · ");
         sc=`${e.sc[0]}–${e.sc[1]}`;
@@ -364,14 +366,14 @@ function sheetTimeline(m){
       main=e.x==="change"?T("Målvaktsbyte","Maalivahdin vaihto"):e.x==="out"?T("Målvakten ut","Maalivahti pois"):T("Målvakten tillbaka","Maalivahti takaisin");
       sub=e.x==="change"?`${who(e.nr,e.n)} ${T("in för","tilalle")} #${e.pnr}`:e.x==="out"?T("Extra utespelare","Lisähyökkääjä"):who(e.nr,e.n);
     }
-    out+=`<div class="tl ${mine?"own":""}"><div class="tt">${mmss(e.t)}</div><div class="tb"><div>${tag}<span class="tm2">${esc(team)}</span></div><b>${main}</b>${sub?`<small>${sub}</small>`:""}</div><div class="tr">${sc?`<span class="tsc">${sc}</span>`:""}${btn}</div></div>`;
+    out+=`<div class="tl ${e.s}${mine?" own":""}"><div class="tt">${mmss(e.t)}</div><div class="tb"><div class="tlab"><span class="tm2">${esc(team)}</span>${tag}</div><b>${main}</b>${sub?`<small>${sub}</small>`:""}</div><div class="tr">${sc?`<span class="tsc">${sc}</span>`:""}${btn}</div></div>`;
   });
   return out||`<div class="card empty">${T("Inga händelser i protokollet.","Pöytäkirjassa ei ole tapahtumia.")}</div>`;
 }
 function sheetStats(m){
   const sh=m.sheet,ps=sh.ps||{};
   let html="";
-  const tr=sd=>(sd==="h")===sh.home?' class="own"':"";
+  const tr=sd=>` class="${sd}${(sd==="h")===sh.home?" own":""}"`;
   if(ps.g&&ps.g.length>1){
     const n=Math.min(ps.n||ps.g.length-1,ps.g.length-1),idx=[...Array(n).keys(),ps.g.length-1];
     const cols=idx.map((i,k)=>k===idx.length-1?"Tot":i<3?String(i+1):i===3?T("FL","JA"):T("SL","VL"));

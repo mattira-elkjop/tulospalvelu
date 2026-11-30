@@ -383,7 +383,8 @@ test("matchvyn: tidslinje med tider, båda lagen, måltyp, utvisning och statist
   assert.match(html, /1\. perioden/);
   assert.match(html, /Powerplay/);
   assert.match(html, /#5 Testi Alfa/);
-  assert.match(html, /Hem<\/div><div class="msc">2<span>–<\/span>1/, "rubrik med lagen och resultatet");
+  assert.match(html, /class="tn th">Hem<small class="our">Vårt lag<\/small><\/div><div class="msc">2<span>–<\/span>1/, "rubrik med lagen och resultatet");
+  assert.match(html, /class="tl h own"/, "hemmalagets händelser markerade");
   A.S.mtab = "st"; html = A.viewMatch(m);
   assert.match(html, /Målvakter|Ingen statistik/);
   A.S.mtab = "lu"; html = A.viewMatch(m);
