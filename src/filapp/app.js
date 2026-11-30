@@ -840,7 +840,7 @@ function tpImportGame(s,g,rep,sum,added){
   const gkO=tpGkTeam(rep,logs,tid,home?g.HomeTeamAbbrv:g.AwayTeamAbbrv,gfT,gaT,s.goals.some(x=>x.mid===m.id&&x.so),end);
   const gkX=tpGkTeam(rep,logs,oppId,home?g.AwayTeamAbbrv:g.HomeTeamAbbrv,gaT,gfT,s.ga.some(x=>x.mid===m.id&&x.so),end);
   m.gk=[...gkO].map(([j,x])=>{const pid=byLog(j);return pid?{pid,sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}:null}).filter(Boolean);
-  m.sheet=tpSheet(g,rep,logs,tid,gkO,gkX);
+  m.sheet=tpSheet(g,rep,logs,tid,gkO,gkX,sum);
   delete m.nostats;delete m.ores;
   if(roster.length)m.players=uniq([...jersey.values()]);
   fixSeason(s);
@@ -873,10 +873,15 @@ function tpGkTeam(rep,logs,teamId,abbr,gfT,gaT,soWin,end){
   }
   return st;
 }
-/* Hela matchprotokollet i kompakt form för matchvyn (båda lagen). Sparas lokalt, inte i CSV. */
-function tpSheet(g,rep,logs,tid,gkO,gkX){
+const TP_SHEET_V=2; /* höj när tpSheet ändras, så att sparade protokoll hämtas om en gång */
+/* Hela matchprotokollet i kompakt form för matchvyn (båda lagen). Sparas lokalt, inte i CSV.
+   Protokollet saknar ibland namnet (bara tröjnummer), då hämtas det från matchens laguppställning. */
+function tpSheet(g,rep,logs,tid,gkO,gkX,sum){
   const home=g.HomeTeam===tid,gu=(rep.GamesUpdate||[])[0]||{},ps=rep.PeriodSummary||{},side=id=>id===g.HomeTeam?"h":"a";
   const col=(a,k)=>(Array.isArray(a)?a:[]).map(x=>String((x||{})[k]||""));
+  const roster=sd=>{const r=(sum&&(sd==="h"?sum.HomeTeamGameRoster:sum.AwayTeamGameRoster))||{};return new Map((r.Players||[]).map(x=>[Number(x.JerseyNr),tpName(x.FirstName,x.LastName)]))};
+  const R={h:roster("h"),a:roster("a")};
+  const nm=(sd,nr,raw)=>tpLogName(raw)||(Number(nr)>0&&R[sd].get(Number(nr)))||"";
   const ev=[];let pH=0,pA=0;
   logs.forEach(l=>{
     const t=Number(l.GameTime)||0,p=Number(l.Period)||1,sd=side(l.TeamId);
@@ -884,13 +889,13 @@ function tpSheet(g,rep,logs,tid,gkO,gkX){
       const h=l.HomeTeamGoals,a=l.AwayTeamGoals,known=typeof h==="number"&&typeof a==="number";
       const counts=known?(l.TeamId===g.HomeTeam?h>pH:a>pA):!/no goal/i.test(l.GoalSpecialTypeEN||"");
       if(known){pH=h;pA=a}
-      const as=(nr,n)=>Number(nr)>0?[Number(nr),tpLogName(n)]:null;
-      ev.push({k:"g",t,p,s:sd,nr:Number(l.ScorerJersey)||0,n:tpLogName(l.ScorerName),a1:as(l.FirstAssistJersey,l.FirstAssistName),a2:as(l.SecondAssistJersey,l.SecondAssistName),gt:String(l.GoalType||"").trim(),sc:[pH,pA],key:l.Key||null,...(counts?{}:{miss:1})});
-    }else if(l.Type==="Penalty")ev.push({k:"u",t,p,s:sd,nr:Number(l.Jersey)||0,n:tpLogName(l.Name),min:Number(l.PenaltyMinutesNumber)||0,r:{fi:l.PenaltyReasonsFI||"",en:l.PenaltyReasonsEN||""}});
-    else if(l.Type==="GK_change"||l.Type==="GK_out"||l.Type==="GK_in")ev.push({k:"gk",t,p,s:sd,x:l.Type.slice(3),nr:Number(l.GoalkeeperJersey)||0,n:tpLogName(l.GoalkeeperName),pnr:Number(l.PreviousGoalkeeperJersey)||0});
+      const as=(nr,n)=>Number(nr)>0?[Number(nr),nm(sd,nr,n)]:null;
+      ev.push({k:"g",t,p,s:sd,nr:Number(l.ScorerJersey)||0,n:nm(sd,l.ScorerJersey,l.ScorerName),a1:as(l.FirstAssistJersey,l.FirstAssistName),a2:as(l.SecondAssistJersey,l.SecondAssistName),gt:String(l.GoalType||"").trim(),sc:[pH,pA],key:l.Key||null,...(counts?{}:{miss:1})});
+    }else if(l.Type==="Penalty")ev.push({k:"u",t,p,s:sd,nr:Number(l.Jersey)||0,n:nm(sd,l.Jersey,l.Name),min:Number(l.PenaltyMinutesNumber)||0,r:{fi:l.PenaltyReasonsFI||"",en:l.PenaltyReasonsEN||""}});
+    else if(l.Type==="GK_change"||l.Type==="GK_out"||l.Type==="GK_in")ev.push({k:"gk",t,p,s:sd,x:l.Type.slice(3),nr:Number(l.GoalkeeperJersey)||0,n:nm(sd,l.GoalkeeperJersey,l.GoalkeeperName),pnr:Number(l.PreviousGoalkeeperJersey)||0});
   });
-  const gk=(mp,sd)=>[...mp].map(([nr,x])=>({s:sd,nr,n:x.n||"",sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}));
-  return {h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,home,time:String(gu.StartTime||g.GameTime||"").slice(0,5),rink:gu.Arena||g.RinkName||"",spec:Number(gu.Spectators||g.Spectator)||0,ft:Number(gu.FinishedType||g.FinishedType)||0,
+  const gk=(mp,sd)=>[...mp].map(([nr,x])=>({s:sd,nr,n:x.n||nm(sd,nr,""),sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}));
+  return {v:TP_SHEET_V,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,home,time:String(gu.StartTime||g.GameTime||"").slice(0,5),rink:gu.Arena||g.RinkName||"",spec:Number(gu.Spectators||g.Spectator)||0,ft:Number(gu.FinishedType||g.FinishedType)||0,
     ps:{n:Number(ps.PlayedPeriods)||0,g:col(ps.PeriodGoals,"Goals"),sv:col(ps.PeriodSaves,"Saves"),pim:col(ps.PeriodPenMins,"PenMins"),pp:col(ps.PeriodPPGoals,"PPGoals")},
     refs:(rep.Referees||[]).map(r=>[r.RefereeRole||"",tpLogName(r.RefereeName||"")]),ev,
     gk:[...gk(home?gkO:gkX,"h"),...gk(home?gkX:gkO,"a")]};
@@ -993,7 +998,7 @@ async function tpSync(full){
     /* Serier med protokoll */
     const cut=new Date(Date.now()-TP_RECENT_DAYS*864e5).toISOString().slice(0,10);
     const done=games.filter(g=>g.GameStatus===2&&!g.DeniedResults&&!g.DeniedStats&&!skip.has(g.GameID));
-    const noGk=new Set(s.matches.filter(m=>m.gid&&!m.nores&&!m.nostats&&(!m.gk||!m.sheet)).map(m=>m.gid));
+    const noGk=new Set(s.matches.filter(m=>m.gid&&!m.nores&&!m.nostats&&(!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V)).map(m=>m.gid));
     const todo=done.filter(g=>full||!have.has(g.GameID)||normDate(g.GameDate)>=cut||noGk.has(g.GameID));
     for(const g of todo){
       n++;S.sync={msg:T(`Hämtar match ${n} av ${todo.length}…`,`Haetaan ottelua ${n}/${todo.length}…`)};render(true);

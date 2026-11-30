@@ -394,3 +394,17 @@ test("matchvyn: tidslinje med tider, båda lagen, måltyp, utvisning och statist
   A.S.mtab = "ev";
   assert.match(A.viewMatch(m2), /Ej mål/);
 });
+
+test("matchvyn: namn hämtas från laguppställningen när protokollet bara har numret", async () => {
+  const d = baseData();
+  const p = pen(TID, 300, 11, 2); p.Name = " ";
+  d.reports[1001] = d.reports[1001].filter(x => x.Type !== "Penalty").concat(p, Object.assign(pen(OPP, 400, 44, 2), { Name: " " }));
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const m = matchByGid(A, 1001);
+  const pens = m.sheet.ev.filter(e => e.k === "u");
+  assert.equal(pens.find(e => e.s === "h").n, "Testi Beta", "eget lags namn från laguppställningen");
+  assert.equal(pens.find(e => e.s === "a").n, "", "okänt nummer utan uppställning ger inget påhittat namn");
+  assert.equal(m.sheet.v >= 2, true);
+  assert.equal(stat(A, 11).u, 2, "utvisningen räknas på rätt spelare");
+});
