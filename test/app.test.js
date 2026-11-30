@@ -408,3 +408,32 @@ test("matchvyn: namn hämtas från laguppställningen när protokollet bara har 
   assert.equal(m.sheet.v >= 2, true);
   assert.equal(stat(A, 11).u, 2, "utvisningen räknas på rätt spelare");
 });
+
+test("situationsfilter: powerplay och boxplay i utespelarlistan", async () => {
+  const d = baseData();
+  d.reports[1001][0].GoalType = "YV";   // #5 mål, #11 assist i powerplay
+  d.reports[1001][2].GoalType = "AV TM"; // #7 mål i boxplay (tom kasse)
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const s = A.cur();
+  assert.equal(s.goals.filter(x => x.pp).length, 1);
+  assert.equal(s.goals.filter(x => x.sh).length, 1);
+  A.S.hide = false; A.S.view = "lag";
+  A.S.fsit = "pp";
+  let rows = A.leaderboard().filter(r => r.pts > 0).map(r => [r.p.nr, r.g, r.a]);
+  assert.deepEqual(plain(rows), [[5, 1, 0], [11, 0, 1]]);
+  let html = A.viewLista();
+  assert.match(html, /Powerplay/);
+  assert.doesNotMatch(html, />Utv<|>RM</, "ingen kolumn för utvisningar i powerplay-läget");
+  assert.match(html, /1 mål i powerplay/);
+  A.S.fsit = "sh";
+  rows = A.leaderboard().filter(r => r.pts > 0).map(r => [r.p.nr, r.g]);
+  assert.deepEqual(plain(rows), [[7, 1]]);
+  A.S.shot = true;
+  assert.doesNotMatch(A.viewLista(), /data-a="fsit"/, "knapparna syns inte i skärmbildsläget");
+  assert.match(A.viewLista(), /Boxplay/, "läget syns i rubriken på skärmbilden");
+  A.S.shot = false; A.S.fsit = "";
+  assert.equal(A.leaderboard().find(r => r.p.nr === 5).g, 1);
+  const imp = A.parseImport(A.toCSV());
+  assert.equal(imp.seasons[0].goals.filter(x => x.sh).length, 1, "boxplay följer med i CSV");
+});

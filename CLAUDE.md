@@ -100,6 +100,9 @@ Låsta matcher med `sheet` visar en matchrapport: rubrik (lag, resultat, periodr
 
 ### Filter i Lista
 
+**Läge (utespelare):** Alla lägen / Powerplay / Boxplay (`S.fsit`, `pp`/`sh` på målen, från `GoalType` YV respektive AV). Visas bara om säsongen har sådana mål. I läget räknas bara mål och assist som gjordes i det läget, och Utv och +/- döljs. I egna matcher väljs läget när målet läggs in. Verifierat: alla YV-mål gjordes när motståndaren hade en aktiv utvisning, och alla AV-mål när det egna laget hade det (MIF U13: 8 + 8, U20-laget: 16 + 5). Tulospalvelus serielista har fälten `PlayerGoalsPP`/`PlayerGoalsSH`, men de är 0 för alla spelare och kan inte användas.
+
+
 Matchtyp (Alla/Serie/Träning/Turnering, visas bara om säsongen har flera typer) och period (Hela säsongen/Senaste 5/Senaste 10 spelade matcher). Aktiva filter syns i rubriken så att de följer med på skärmbilden. Skärmbildsläget visar bara rubrik och tabell. Utvärderat och avstått: hemma/borta, motståndare och position (för lite nytta i juniorlag, och fler val gör listan svårare att läsa).
 
 ### Statistikregler
@@ -116,7 +119,7 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
 - `installning`: `namn`=plusminus (nr 0/1), tp_season/tp_serieid/tp_lagid/tp_serie (nr), tp_bortvalda (GameID:n i `spelare_nr`).
 - `spelare`: nr, namn, pos, `tp_id`=person-ID, `dold`=1.
 - `match`: match (nyckel m1, m2 …), datum, motstandare, spelare_nr, `tp_id`=GameID, `matchtyp` serie/serie0/serie1/tr/cup (serie0 = schemamatch, serie1 = resultatmatch där `resultat` är det officiella), `resultat` t.ex. 5-3.
-- `mal`: match, nr, assist1_nr, assist2_nr, spelare_nr (på isen), `tp_id`=händelse-ID, `pos`=VL (avgörande straffslag) eller YV (powerplay). `slappt`: match, spelare_nr, tp_id, pos. `utvisning`: match, nr, minuter.
+- `mal`: match, nr, assist1_nr, assist2_nr, spelare_nr (på isen), `tp_id`=händelse-ID, `pos`=VL (avgörande straffslag), YV (powerplay) eller AV (boxplay). `slappt`: match, spelare_nr, tp_id, pos. `utvisning`: match, nr, minuter.
 - `malvakt`: match, nr, `resultat`=räddningar-insläppta (t.ex. 23-1), `minuter`=minuter i mål (decimaler), `pos`=V vid vinst.
 - `spelare_nr` är mellanslagsseparerade nummer (komma är decimaltecken i finsk Excel). Det gamla v1-formatet stöds inte längre.
 

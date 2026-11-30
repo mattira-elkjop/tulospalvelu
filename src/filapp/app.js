@@ -48,7 +48,7 @@ if(!D.seasons.find(s=>s.id===sid))sid=D.seasons[0]?D.seasons[0].id:null;
 let players=[],toastTimer=null;
 const S={
   tab:LS.get("tab","lista"),stat:LS.get("stat","pts"),top:LS.get("top","alla"),hide:LS.get("hide",true),
-  ftype:LS.get("ftype","all"),fper:LS.get("fper","all"),view:LS.get("view","lag"),sown:LS.get("sown",false),shot:false,
+  ftype:LS.get("ftype","all"),fper:LS.get("fper","all"),fsit:LS.get("fsit",""),view:LS.get("view","lag"),sown:LS.get("sown",false),shot:false,
   mid:LS.get("mid",null),mform:null,ev:null,edit:null,sheet:false,toast:null,confirm:null,pending:false,imp:null,csvText:null,
   link:null,sync:null,conflicts:[]
 };
@@ -95,30 +95,35 @@ function fMatches(){
   if(S.fper!=="all")ms=ms.filter(played).sort(byDateDesc).slice(0,Number(S.fper));
   return ms;
 }
+/* Situation: "pp" = mål i powerplay (YV), "sh" = mål i boxplay (AV). Bara i utespelarvyn. */
+const SITS=()=>({pp:T("Powerplay","Ylivoima"),sh:T("Boxplay","Alivoima")});
+const hasSit=s=>s.goals.some(x=>x.pp||x.sh);
+function fsit(){const s=cur();return s&&(S.fsit==="pp"||S.fsit==="sh")&&hasSit(s)&&view()==="lag"?S.fsit:""}
 function filterLabel(){
   const t=ftype(),parts=[];
+  if(fsit())parts.push(SITS()[fsit()]);
   if(t!=="all")parts.push(MT()[t][1]);
   if(S.fper!=="all")parts.push(T("senaste "+S.fper+" matcherna","viimeiset "+S.fper+" ottelua"));
   return parts.join(", ");
 }
 
 /* ---------- statistik ---------- */
-function computeStats(ms){
+function computeStats(ms,sit){
   const s=cur(),m=new Map(players.map(p=>[p.id,{p,gp:0,g:0,a:0,u:0,pm:0,ggp:0,sv:0,gga:0,gw:0,gsec:0}]));
   ms=ms||s.matches;const ids=new Set(ms.map(x=>x.id));
   const inc=(id,f,v)=>{const o=m.get(id);if(o)o[f]+=v};
   ms.forEach(x=>uniq(x.players).forEach(id=>inc(id,"gp",1)));
   ms.forEach(x=>(x.gk||[]).forEach(q=>{inc(q.pid,"ggp",1);inc(q.pid,"sv",q.sv||0);inc(q.pid,"gga",q.ga||0);inc(q.pid,"gw",q.w||0);inc(q.pid,"gsec",q.sec||0)}));
-  s.goals.filter(x=>ids.has(x.mid)&&!x.so).forEach(x=>{inc(x.scorer,"g",1);[x.a1,x.a2].forEach(a=>a&&inc(a,"a",1));if(s.pm&&!x.pp)uniq(x.ice).forEach(id=>inc(id,"pm",1))});
-  if(s.pm)s.ga.filter(x=>ids.has(x.mid)&&!x.so&&!x.pp).forEach(x=>uniq(x.ice).forEach(id=>inc(id,"pm",-1)));
-  s.pens.filter(x=>ids.has(x.mid)).forEach(x=>inc(x.pid,"u",Number(x.min)||0));
+  s.goals.filter(x=>ids.has(x.mid)&&!x.so&&(!sit||x[sit])).forEach(x=>{inc(x.scorer,"g",1);[x.a1,x.a2].forEach(a=>a&&inc(a,"a",1));if(s.pm&&!sit&&!x.pp)uniq(x.ice).forEach(id=>inc(id,"pm",1))});
+  if(s.pm&&!sit)s.ga.filter(x=>ids.has(x.mid)&&!x.so&&!x.pp).forEach(x=>uniq(x.ice).forEach(id=>inc(id,"pm",-1)));
+  if(!sit)s.pens.filter(x=>ids.has(x.mid)).forEach(x=>inc(x.pid,"u",Number(x.min)||0));
   return [...m.values()].map(o=>({...o,pts:o.g+o.a}));
 }
-function statKey(){const s=cur();if(S.stat==="pm"&&!s.pm)S.stat="pts";return S.stat}
+function statKey(){const s=cur();if(S.stat==="pm"&&!s.pm)S.stat="pts";if(fsit()&&(S.stat==="u"||S.stat==="pm"))return "pts";return S.stat}
 function leaderboard(){
   const k=statKey();
   const cmp={pts:(x,y)=>y.pts-x.pts||y.g-x.g||x.gp-y.gp,g:(x,y)=>y.g-x.g||y.pts-x.pts||x.gp-y.gp,a:(x,y)=>y.a-x.a||y.pts-x.pts||x.gp-y.gp,u:(x,y)=>y.u-x.u||y.gp-x.gp,pm:(x,y)=>y.pm-x.pm||y.gp-x.gp}[k];
-  let rows=computeStats(fMatches()).filter(r=>!r.p.hide&&r.p.pos!=="MV").sort((x,y)=>cmp(x,y)||nrCmp(x.p,y.p));
+  let rows=computeStats(fMatches(),fsit()).filter(r=>!r.p.hide&&r.p.pos!=="MV").sort((x,y)=>cmp(x,y)||nrCmp(x.p,y.p));
   if(S.hide)rows=rows.filter(r=>k==="pm"?r.gp>0:r[k]>0);
   let rank=0,prev=null;
   rows.forEach((r,i)=>{if(r[k]!==prev){rank=i+1;prev=r[k]}r.rank=rank});
@@ -132,9 +137,10 @@ function banner(){
   const s=cur(),ms=fMatches(),ids=new Set(ms.map(m=>m.id));
   const g=s.goals.filter(x=>ids.has(x.mid)).length,ga=s.ga.filter(x=>ids.has(x.mid)).length;
   const mins=s.pens.filter(x=>ids.has(x.mid)).reduce((t,x)=>t+(Number(x.min)||0),0);
-  const fl=filterLabel();
+  const fl=filterLabel(),sit=fsit(),gs=sit?s.goals.filter(x=>ids.has(x.mid)&&!x.so&&x[sit]).length:0;
+  const tot=sit?`${T("Lag","Joukkue")}: ${gs} ${sit==="pp"?T("mål i powerplay","ylivoimamaalia"):T("mål i boxplay","alivoimamaalia")} · ${ms.length} ${T("matcher","ottelua")}`:null;
   return `<div class="banner" ${S.shot?'data-a="unshot"':''}><h1>${esc(s.lag)} · ${TITLES()[statKey()]}</h1><p>${esc([s.serie,s.sasong].filter(Boolean).join(" · "))}${fl?`<br><b class="flt">${esc(fl)}</b>`:""}</p></div>
-  <div class="totals">${T("Lag","Joukkue")}: ${ms.length} ${T("matcher","ottelua")} · ${g} ${T("mål","maalia")}${ga?" · "+ga+" "+T("insläppta","päästettyä"):""} · ${mins} ${T("utv.min","jäähymin")}</div>`;
+  <div class="totals">${tot||`${T("Lag","Joukkue")}: ${ms.length} ${T("matcher","ottelua")} · ${g} ${T("mål","maalia")}${ga?" · "+ga+" "+T("insläppta","päästettyä"):""} · ${mins} ${T("utv.min","jäähymin")}`}</div>`;
 }
 /* ---------- serien: tabell och spelarlista (från tulospalvelu) ---------- */
 const SKEY={pts:"pts",g:"g",a:"a",u:"u",pm:"pm"};
@@ -236,9 +242,9 @@ function viewLista(){
   if(view()==="tabell")return viewTable();
   if(view()==="serie")return viewSeries();
   if(view()==="mv")return viewGoalies();
-  const k=statKey(),rows=leaderboard();
-  const showRank=s.tpSeries&&s.tpSeries.length&&S.fper==="all"&&ftype()!=="tr"&&ftype()!=="cup"&&SKEY[k];
-  const cols=[["gp",T("Mat","O")],["g",T("Mål","M")],["a",T("Ass","S")],["pts","P"],["u",T("Utv","RM")]];if(s.pm)cols.push(["pm","+/-"]);
+  const k=statKey(),rows=leaderboard(),sit=fsit();
+  const showRank=!sit&&s.tpSeries&&s.tpSeries.length&&S.fper==="all"&&ftype()!=="tr"&&ftype()!=="cup"&&SKEY[k];
+  const cols=[["gp",T("Mat","O")],["g",T("Mål","M")],["a",T("Ass","S")],["pts","P"]];if(!sit){cols.push(["u",T("Utv","RM")]);if(s.pm)cols.push(["pm","+/-"])}
   const tmpl="28px 28px minmax(0,1fr) "+cols.map(c=>c[0]==="pts"||c[0]==="pm"?"36px":"32px").join(" ");
   const max=Math.max(1,...rows.map(r=>Math.max(0,r[k])));
   const fmt=(c,v)=>c==="pm"?fmtPM(v):(v||"-");
@@ -249,14 +255,15 @@ function viewLista(){
     :`<div class="empty">${empty}</div>`;
   const card=`${banner()}<div class="table" style="--cols:${tmpl}">${head}${body}</div>`;
   if(S.shot)return card+`<div class="hint"><span>${T("Tryck på rubriken för att avsluta","Lopeta napauttamalla otsikkoa")}</span></div>`;
-  const segs=[["pts",T("Poäng","Pisteet")],["g",T("Mål","Maalit")],["a",T("Assist","Syötöt")],["u",T("Utv","Jäähyt")]];if(s.pm)segs.push(["pm","+/-"]);
+  const segs=[["pts",T("Poäng","Pisteet")],["g",T("Mål","Maalit")],["a",T("Assist","Syötöt")]];if(!sit){segs.push(["u",T("Utv","Jäähyt")]);if(s.pm)segs.push(["pm","+/-"])}
   const seg=`<div class="seg" style="grid-template-columns:repeat(${segs.length},1fr)">${segs.map(([v,t])=>`<button data-a="stat" data-v="${v}" aria-pressed="${k===v}">${t}</button>`).join("")}</div>`;
+  const sitSeg=hasSit(s)?`<div class="seg sitseg" style="grid-template-columns:repeat(3,1fr)">${[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]].map(([v,t])=>`<button data-a="fsit" data-v="${v}" aria-pressed="${(sit||"")===v}">${t}</button>`).join("")}</div>`:"";
   const sel=selEl;
   const ctrls=`${filterCtrls()}
   <div class="ctrls"><label>${T("Visa","Näytä")} ${sel("topn",[["alla",T("Alla","Kaikki")],["5","Top 5"],["10","Top 10"],["15","Top 15"],["20","Top 20"]],S.top)}</label>
   <label><input type="checkbox" id="hide" ${S.hide?"checked":""}> ${k==="pm"?T("Dölj spelare utan matcher","Piilota pelaajat ilman otteluita"):T("Dölj nollor","Piilota nollat")}</label></div>
   ${listButtons()}`;
-  return viewSwitch()+levelInfo(s,true)+seg+ctrls+card+(showRank?`<p class="note">${T("Placeringen i serien kommer från tulospalvelus serielista och gäller seriematcherna.","Sijoitus sarjassa tulee tulospalvelun sarjatilastosta ja koskee sarjaotteluita.")}</p>`:"")+`<p class="note">${T("Mat = spelade matcher. Skärmbildsläget döljer menyer, filterval och knappar. Aktiva filter syns i rubriken.","O = pelatut ottelut. Kuvakaappaustila piilottaa valikot, suodattimet ja painikkeet. Käytössä olevat suodattimet näkyvät otsikossa.")}</p>`;
+  return viewSwitch()+levelInfo(s,true)+seg+sitSeg+ctrls+card+(sit?`<p class="note">${sit==="pp"?T("Bara mål och assist i powerplay (eget lag med fler spelare på isen).","Vain ylivoimalla syntyneet maalit ja syötöt."):T("Bara mål och assist i boxplay (eget lag med färre spelare på isen).","Vain alivoimalla syntyneet maalit ja syötöt.")} ${T("Läget kommer från tulospalvelus protokoll. I egna matcher anges det när målet läggs in.","Tilanne tulee tulospalvelun pöytäkirjasta. Omissa otteluissa se valitaan maalia kirjattaessa.")}</p>`:"")+(showRank?`<p class="note">${T("Placeringen i serien kommer från tulospalvelus serielista och gäller seriematcherna.","Sijoitus sarjassa tulee tulospalvelun sarjatilastosta ja koskee sarjaotteluita.")}</p>`:"")+`<p class="note">${T("Mat = spelade matcher. Skärmbildsläget döljer menyer, filterval och knappar. Aktiva filter syns i rubriken.","O = pelatut ottelut. Kuvakaappaustila piilottaa valikot, suodattimet ja painikkeet. Käytössä olevat suodattimet näkyvät otsikossa.")}</p>`;
 }
 function chip(p,o){return `<button class="chip ${o.sel?"sel":""} ${o.lock?"lock":""}" data-a="${o.act}" data-id="${esc(p.id)}" aria-pressed="${!!o.sel}" ${o.lock?"disabled":""}><b>${esc(p.nr)}</b><span>${esc(short(p.name))}</span></button>`}
 function conflictCards(){
@@ -465,7 +472,8 @@ function editor(m){
   }else if(e.t==="g"){
     const names=[T("Målskytt","Maalintekijä"),T("Assist 1","Syöttö 1"),T("Assist 2","Syöttö 2")];
     const slots=names.map((n,i)=>{const id=e.pick[i];return `<div class="slot ${e.slot===i?"active":""}" data-a="slot" data-i="${i}"><div><small>${n}${i?" ("+T("valfri","valinnainen")+")":""}</small><b>${id?esc(plabel(id)):T("Tryck på ett nummer nedan","Napauta numeroa alla")}</b></div>${id?`<button class="x" data-a="clear" data-i="${i}" aria-label="${T("Rensa","Tyhjennä")} ${n}">×</button>`:""}</div>`}).join("");
-    inner=`<div class="slots">${slots}</div><div class="grid">${part.map(p=>chip(p,{sel:e.pick.includes(p.id),act:"ev-pick"})).join("")}</div>${s.pm?iceBlock(m,part,"+",e.pick.filter(Boolean)):""}`;
+    inner=`<div class="slots">${slots}</div><div class="grid">${part.map(p=>chip(p,{sel:e.pick.includes(p.id),act:"ev-pick"})).join("")}</div>
+      <h3 class="sec">${T("Läge","Tilanne")}</h3><div class="rowbtns">${[["",T("Jämnt","Tasakentin")],["pp",T("Powerplay","Ylivoima")],["sh",T("Boxplay","Alivoima")]].map(([v,t])=>`<button class="btn small ${(e.sit||"")===v?"primary":""}" data-a="ev-sit" data-v="${v}" aria-pressed="${(e.sit||"")===v}">${t}</button>`).join("")}</div>${s.pm?iceBlock(m,part,"+",e.pick.filter(Boolean)):""}`;
     ok=!!e.pick[0];title=T("Mål","Maali");
   }else if(e.t==="ga"){
     inner=s.pm?iceBlock(m,part,"−",[]):`<p class="note" style="margin:0">${T("Räknas in i matchresultatet. Slå på +/- under Matcher om ni vill registrera vilka som var på isen.","Lasketaan ottelun tulokseen. Ota +/- käyttöön kohdassa Ottelut, jos haluatte kirjata ketkä olivat jäällä.")}</p>`;
@@ -624,8 +632,8 @@ function toCSV(){
     const mm=id=>s.matches.find(m=>m.id===id)||{};
     [...s.goals.map(x=>["mal",x]),...s.ga.map(x=>["slappt",x]),...s.pens.map(x=>["utvisning",x])].sort((a,b)=>(a[1].ts||0)-(b[1].ts||0)).forEach(([t,x])=>{
       const m=mm(x.mid),base={typ:t,m:key.get(x.mid)||"",d:m.date,o:m.opp};
-      if(t==="mal")R({...base,nr:nrOf(x.scorer),a1:nrOf(x.a1),a2:nrOf(x.a2),l:list(x.ice),id:x.k,pos:x.so?"VL":x.pp?"YV":""});
-      else if(t==="slappt")R({...base,l:list(x.ice),id:x.k,pos:x.so?"VL":x.pp?"YV":""});
+      if(t==="mal")R({...base,nr:nrOf(x.scorer),a1:nrOf(x.a1),a2:nrOf(x.a2),l:list(x.ice),id:x.k,pos:x.so?"VL":x.pp?"YV":x.sh?"AV":""});
+      else if(t==="slappt")R({...base,l:list(x.ice),id:x.k,pos:x.so?"VL":x.pp?"YV":x.sh?"AV":""});
       else R({...base,nr:nrOf(x.pid),min:x.min});
     });
   });
@@ -693,7 +701,7 @@ function parseImport(text){
     const rm=g(r,"resultat").match(/^(\d+)\s*[-–]\s*(\d+)$/);if(rm){if(mt==="serie1"&&m.gid){m.nostats=true;m.ores=[Number(rm[1]),Number(rm[2])]}else m.res=[Number(rm[1]),Number(rm[2])]}
     s.matches.push(m);s._mk.set(k,m);
   });
-  const place=(s,r,line,ev)=>{const m=s._mk.get(g(r,"match"));if(!m){W(line,"händelse utan match hoppades över","tapahtuma ilman ottelua ohitettiin");return null}ev.mid=m.id;const k=g(r,"tp_id");if(k)ev.k=k;const fl=g(r,"pos").toUpperCase();if(fl==="VL")ev.so=true;if(fl==="YV")ev.pp=true;return ev};
+  const place=(s,r,line,ev)=>{const m=s._mk.get(g(r,"match"));if(!m){W(line,"händelse utan match hoppades över","tapahtuma ilman ottelua ohitettiin");return null}ev.mid=m.id;const k=g(r,"tp_id");if(k)ev.k=k;const fl=g(r,"pos").toUpperCase();if(fl==="VL")ev.so=true;if(fl==="YV")ev.pp=true;if(fl==="AV")ev.sh=true;return ev};
   body.forEach(({r,line,t})=>{
     const s=t==="mal"||t==="slappt"||t==="utvisning"||t==="malvakt"?seasonOf(r):null;let ev;
     if(t==="mal"){
@@ -819,7 +827,7 @@ function tpImportGame(s,g,rep,sum,added){
         return;
       }
       /* Mål i powerplay (YV) räknas inte i +/- enligt tulospalvelus statistik */
-      const pp=/YV/.test(l.GoalType||"")?{pp:true}:{};
+      const gtx=String(l.GoalType||""),pp=Object.assign(/YV/.test(gtx)?{pp:true}:{},/AV/.test(gtx)?{sh:true}:{});
       (l.TeamId===tid?gfT:gaT).push(Number(l.GameTime)||0);
       if(Number(l.Period)===4)end=Math.max(end,Number(l.GameTime)||0);
       if(l.TeamId===tid){
@@ -873,7 +881,7 @@ function tpGkTeam(rep,logs,teamId,abbr,gfT,gaT,soWin,end){
   }
   return st;
 }
-const TP_SHEET_V=2; /* höj när tpSheet ändras, så att sparade protokoll hämtas om en gång */
+const TP_SHEET_V=3; /* höj när tpSheet ändras, så att sparade protokoll hämtas om en gång */
 /* Hela matchprotokollet i kompakt form för matchvyn (båda lagen). Sparas lokalt, inte i CSV.
    Protokollet saknar ibland namnet (bara tröjnummer), då hämtas det från matchens laguppställning. */
 function tpSheet(g,rep,logs,tid,gkO,gkX,sum){
@@ -1133,9 +1141,9 @@ async function linkSave(){
 /* ---------- händelser i match ---------- */
 function openEditor(t,id,iceOnly){
   const s=cur();
-  if(!id){S.ev={t,id:null,slot:0,pick:[null,null,null],ice:[],pid:null,min:2};return}
+  if(!id){S.ev={t,id:null,slot:0,pick:[null,null,null],ice:[],pid:null,min:2,sit:""};return}
   const x=(t==="g"?s.goals:t==="ga"?s.ga:s.pens).find(y=>y.id===id);if(!x)return;
-  S.ev={t,id,slot:0,pick:[x.scorer||null,x.a1||null,x.a2||null],ice:(x.ice||[]).slice(),pid:x.pid||null,min:x.min||2,iceOnly:!!iceOnly};
+  S.ev={t,id,slot:0,pick:[x.scorer||null,x.a1||null,x.a2||null],ice:(x.ice||[]).slice(),pid:x.pid||null,min:x.min||2,iceOnly:!!iceOnly,sit:x.pp?"pp":x.sh?"sh":""};
 }
 function saveEvent(){
   const e=S.ev,s=cur(),m=matchOf(S.mid);if(!e||!m)return;
@@ -1151,7 +1159,7 @@ function saveEvent(){
     if(!e.pick[0])return;
     const [sc,a1,a2]=e.pick,old=s.goals.find(x=>x.id===id);
     const ice=s.pm?uniq([sc,a1,a2,...e.ice]):(old?old.ice:[]);
-    obj={id,mid:m.id,scorer:sc,a1:a1||null,a2:a2||null,ice,ts:old?old.ts:Date.now()};arr="goals";
+    obj={id,mid:m.id,scorer:sc,a1:a1||null,a2:a2||null,ice,ts:old?old.ts:Date.now(),...(e.sit?{[e.sit]:true}:{})};arr="goals";
     const as=[a1,a2].filter(Boolean).map(a=>"#"+(pById(a)||{}).nr).join(", ");
     label=T("Mål","Maali")+": #"+(pById(sc)||{}).nr+" "+pname(sc)+(as?" ("+T("assist","syöttö")+" "+as+")":"");
   }else if(e.t==="ga"){
@@ -1221,6 +1229,8 @@ document.addEventListener("click",ev=>{
     case"tab":go(()=>{if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.edit=null;S.csvText=null;S.sheet=false});break;
     case"stat":S.stat=d.v;LS.set("stat",S.stat);render(true);break;
     case"view":S.view=d.v;LS.set("view",S.view);render(true);break;
+    case"fsit":S.fsit=d.v;LS.set("fsit",S.fsit);render(true);break;
+    case"ev-sit":e.sit=d.v;render(true);break;
     case"shot":S.shot=true;render(true);window.scrollTo(0,0);break;
     case"unshot":S.shot=false;render(true);break;
     case"copy":copyText();break;
