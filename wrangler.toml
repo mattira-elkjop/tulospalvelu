@@ -6,9 +6,7 @@ main = "proxy/worker.js"
 compatibility_date = "2025-06-01"
 workers_dev = true
 
-# Cache för matchprotokoll (valfri men rekommenderad). Skapa ett KV-utrymme i Cloudflare
-# (Storage & Databases → KV → Create, t.ex. "tulospalvelu-cache"), ta bort # nedan och
-# klistra in dess id.
-# [[kv_namespaces]]
-# binding = "TP_CACHE"
-# id = "KLISTRA-IN-ID-HÄR"
+# Cache för matchprotokoll: KV-utrymmet "tulospalvelu-cache" i Cloudflare.
+[[kv_namespaces]]
+binding = "TP_CACHE"
+id = "1f4c0988a5b849b9be3320aecc7f7e40"

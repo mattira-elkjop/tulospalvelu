@@ -138,7 +138,7 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
 ### Installerbar app och drift
 
 - **PWA**: `manifest.webmanifest`, `sw.js` (nätet först för appen, sparad kopia utan nät, anrop till Workern cachas aldrig), ikoner i `icons/`. Registreras bara över http(s), inte när HTML-filen öppnas som fil. `navigator.storage.persist()` begärs. Rutan "Appen på hemskärmen" under Data. Android är testat av användaren, iPhone inte (ingen enhet).
-- **Workern** driftsätts från GitHub via `wrangler.toml` när den kopplats till repot (Workers & Pages → tulospalvelu-proxy → Settings → Builds). KV-cache (`TP_CACHE`) för versionerade protokoll är valfri: skapa ett KV-utrymme och lägg in id:t i `wrangler.toml`.
+- **Workern** driftsätts från GitHub via `wrangler.toml` när den kopplats till repot (Workers & Pages → tulospalvelu-proxy → Settings → Builds). KV-cache (`TP_CACHE`, KV-utrymmet `tulospalvelu-cache`, id i `wrangler.toml`) för versionerade protokoll och laguppställningar, 30 dagar.
 - **CI**: `test.yml` (tester och byggkontroll) och `live-check.yml` (daglig kontroll mot tulospalvelu, skriver bara antal). Testkommandot listar filerna uttryckligen (`node --test test/*.test.js test/*.test.mjs`), eftersom katalogargument beter sig olika mellan Node-versioner.
 
 ## tulospalvelu.leijonat.fi
