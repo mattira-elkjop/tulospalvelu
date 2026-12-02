@@ -1128,9 +1128,13 @@ async function tpSync(full){
     const clashWith=g=>s.matches.find(m=>!m.gid&&m.date===normDate(g.GameDate)&&!(m.notGid||[]).includes(g.GameID));
     /* Serier utan resultat: lägg in spelade matcher från schemat */
     s.tpNores=games.some(g=>g.DeniedResults);
+    /* Har en förening ändå rapporterat in slutresultatet (förekom i U10 tidigare säsonger) tas det in
+       som officiellt resultat, på samma sätt som för U11–U12. Annars blir det en schemamatch. */
+    const reported=g=>g.GameStatus===2&&(Number(g.HomeGoals)||0)+(Number(g.AwayGoals)||0)>0;
     games.filter(g=>g.DeniedResults&&!skip.has(g.GameID)&&normDate(g.GameDate)<=now).forEach(g=>{
-      if(!have.has(g.GameID)){const c=clashWith(g);if(c){conf.push({sid:s.id,g,mid:c.id,nores:true});return}}
-      if(tpScheduleGame(s,g))nSched++;
+      const r=reported(g);
+      if(!have.has(g.GameID)){const c=clashWith(g);if(c){conf.push(r?{sid:s.id,g,mid:c.id,res:true}:{sid:s.id,g,mid:c.id,nores:true});return}}
+      if(r){if(tpResultGame(s,g))nRes++}else if(tpScheduleGame(s,g))nSched++;
     });
     /* Serier med slutresultat men utan protokoll (DeniedStats, t.ex. U11–U12) */
     games.filter(g=>g.GameStatus===2&&!g.DeniedResults&&g.DeniedStats&&!skip.has(g.GameID)).forEach(g=>{

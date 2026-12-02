@@ -23,7 +23,7 @@ test/app.test.js                  appens tester (app.js i en sandlåda mot fejka
 test/worker.test.mjs              Workerns tester (fejkad KV och tulospalvelu)
 scripts/live-check.js             daglig kontroll mot riktiga tulospalvelu (GitHub Actions)
 .github/workflows/test.yml         tester vid varje push + kontroll att index.html är byggd
-.github/workflows/live-check.yml   live-check varje morgon 04:15 UTC (mejl vid fel)
+.github/workflows/live-check.yml   live-check varje måndag 04:15 UTC (mejl vid fel)
 manifest.webmanifest, sw.js, icons/  installerbar app (PWA)
 wrangler.toml                     driftsättning av Workern från GitHub (Workers Builds)
 proxy/worker.js                   Cloudflare Worker-proxy (driftsatt, se nedan)
@@ -90,7 +90,7 @@ Låsta matcher med `sheet` visar en matchrapport: rubrik (lag, resultat, periodr
 
 - Hämtar `getgames` med `teamid=0` (alla lags matcher i serien i ett anrop, behövs för tabellen), `getsubserie` (flaggor: publicerar serien statistik och tabell, poäng för vinst), truppen (`getteamserieroster`) och nästa matcher. Sedan `tpSeriesData`: officiell tabell (`getstandings`) om `showStandings`, annars uträknad från alla lags resultat. Serielista (`getplayers`, ett anrop) bara om `playerStatistics`. Totalt 3–5 anrop plus två per ny eller nyligen spelad match.
 - Färdiga matcher med protokoll (`GameStatus===2`, `DeniedResults` och `DeniedStats` falska, inte i `tpSkip`) hämtas bara om de är nya, om fingeravtrycket (`tpFp`: status, resultat, FinishedType) ändrats sedan förra importen (`m.fp`), om de spelats de senaste 3 dagarna (`TP_RECENT_DAYS`), om sparformatet är äldre (`TP_SHEET_V`) eller vid "Kontrollera hela säsongen". En vanlig hämtning gör ca 7 anrop (tidigare 19). Protokoll och laguppställning efterfrågas med `?v=` (`tpVer`): fingeravtrycket för äldre matcher och fingeravtryck plus timme för nya och nyliga, så att Workerns KV-cache kan delas av alla användare. För varje match hämtas protokoll och laguppställning, och `tpImportGame` ersätter händelserna.
-- Serier med `DeniedResults` (U10/U11): spelade matcher i schemat läggs in som schemamatcher (`tpScheduleGame`). Tulospalvelu har varken resultat, trupp eller protokoll för dem (kontrollerat för U10 Leijonaliiga: alla matcher står som ej spelade, 0–0, tom tabell). Spelare läggs därför till för hand.
+- Serier med `DeniedResults` (U10/U11): spelade matcher i schemat läggs in som schemamatcher (`tpScheduleGame`). Har en förening ändå rapporterat in slutresultatet (`GameStatus===2` och mål > 0, förekom i några U10-serier 2024–26) blir det en resultatmatch (`tpResultGame`). Tulospalvelu har varken resultat, trupp eller protokoll för dem (kontrollerat för U10 Leijonaliiga: alla matcher står som ej spelade, 0–0, tom tabell). Spelare läggs därför till för hand.
 - **Krock:** en ny match från tulospalvelu samma dag som en egen match importeras inte direkt. Användaren väljer på ett kort i Matcher: "Använd tulospalvelus" (egen match tas bort), "Behåll min" (`tpSkip`) eller "Olika matcher" (`notGid`). För schemamatcher: "Samma match, koppla ihop" (egen match får `gid`) eller "Olika matcher". Krockarna ligger i `S.conflicts` (inte sparade). Nästa hämtning frågar igen om användaren inte valt.
 - Spelare matchas i ordningen tulospalvelus person-ID (`PersonID`/`PlayerID` → `tpid`), namnet som det står i tulospalvelu (`tpName`), tröjnummer. Nummer kan skilja mellan matcher. Namnändringar i appen påverkar inte matchningen. Spelare som läggs till för hand (utan `tpid`) kan tas bort, medan spelare från tulospalvelu bara kan döljas.
 - Mål räknas bara om lagets löpande ställning ökar. Missade straffslag loggas som mål med `GoalType:"RL0"` men ändrar inte ställningen.
@@ -139,7 +139,7 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
 
 - **PWA**: `manifest.webmanifest`, `sw.js` (nätet först för appen, sparad kopia utan nät, anrop till Workern cachas aldrig), ikoner i `icons/`. Registreras bara över http(s), inte när HTML-filen öppnas som fil. `navigator.storage.persist()` begärs. Rutan "Appen på hemskärmen" under Data. Android är testat av användaren, iPhone inte (ingen enhet).
 - **Workern** driftsätts från GitHub via `wrangler.toml` när den kopplats till repot (Workers & Pages → tulospalvelu-proxy → Settings → Builds). KV-cache (`TP_CACHE`, KV-utrymmet `tulospalvelu-cache`, id i `wrangler.toml`) för versionerade protokoll och laguppställningar, 30 dagar.
-- **CI**: `test.yml` (tester och byggkontroll) och `live-check.yml` (daglig kontroll mot tulospalvelu, skriver bara antal). Testkommandot listar filerna uttryckligen (`node --test test/*.test.js test/*.test.mjs`), eftersom katalogargument beter sig olika mellan Node-versioner.
+- **CI**: `test.yml` (tester och byggkontroll) och `live-check.yml` (kontroll mot tulospalvelu varje måndag och när kontrollen ändras, via Workern eftersom tulospalvelu svarar 403 på direkta anrop från GitHubs servrar i USA, skriver bara antal). Testkommandot listar filerna uttryckligen (`node --test test/*.test.js test/*.test.mjs`), eftersom katalogargument beter sig olika mellan Node-versioner.
 
 ## tulospalvelu.leijonat.fi
 

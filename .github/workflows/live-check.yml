@@ -1,11 +1,15 @@
 name: Kontroll mot tulospalvelu
 
-# Körs varje morgon och kontrollerar att tulospalvelus anrop fortfarande ger den data appen
+# Körs varje måndag morgon och kontrollerar att tulospalvelus anrop fortfarande ger den data appen
 # behöver. Misslyckas den skickar GitHub ett mejl. Kan också startas för hand under Actions.
 on:
   schedule:
-    - cron: "15 4 * * *"
+    - cron: "15 4 * * 1"
   workflow_dispatch:
+  push:
+    paths:
+      - scripts/live-check.js
+      - .github/workflows/live-check.yml
 
 jobs:
   live-check:

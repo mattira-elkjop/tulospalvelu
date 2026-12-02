@@ -531,3 +531,20 @@ test("spelarsidan visar inte lägesfiltret (powerplay) som etikett", async () =>
   assert.doesNotMatch(html, /class="flt">[^<]*Powerplay/, "spelarsidan visar det inte");
   assert.match(html, /<b>2<\/b><span>Poäng/, "spelarsidans siffror gäller alla lägen");
 });
+
+test("serie utan resultat (U10): inrapporterat slutresultat tas in som officiellt resultat", async () => {
+  const d = { games: [
+    game(2101, "05.10.2026", { DeniedResults: 1, GameStatus: 2, HomeGoals: 5, AwayGoals: 3 }),
+    game(2102, "06.10.2026", { DeniedResults: 1, GameStatus: 0 }),
+  ], reports: {}, rosters: {} };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const r = matchByGid(A, 2101), sc = matchByGid(A, 2102);
+  assert.equal(r.nostats, true); assert.deepEqual([...A.score(r)], [5, 3]);
+  assert.equal(sc.nores, true); assert.equal(A.score(sc), null);
+  assert.ok(!A.calls.includes("gamereport/getgamereportdata"), "inga protokoll efterfrågas");
+  // senare rapporteras resultat även för den andra matchen
+  d.games[1].GameStatus = 2; d.games[1].HomeGoals = 2; d.games[1].AwayGoals = 4;
+  await A.tpSync(false);
+  assert.deepEqual([...A.score(matchByGid(A, 2102))], [2, 4]);
+});
