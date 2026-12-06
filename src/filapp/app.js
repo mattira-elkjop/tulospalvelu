@@ -553,7 +553,7 @@ function viewMatch(m){
     ltvCheck(m);
     const body=tab==="ev"?sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m);
     const tv=m.ltv&&m.ltv.id,clips=tv&&tab==="ev"&&(m.sheet.ev||[]).some(e=>ltvSec(m,e)!=null);
-    const tvNote=clips?`<p class="note">${T("▶ öppnar händelsen på Leijonat TV, ungefär 20 sekunder innan den registrerades. Videon kräver inloggning och prenumeration på Leijonat TV.","▶ avaa tapahtuman Leijonat TV:ssä noin 20 sekuntia ennen sen kirjaamista. Video vaatii kirjautumisen ja tilauksen Leijonat TV:hen.")}</p>`:"";
+    const tvNote=clips?`<p class="note">${T("▶ öppnar Leijonat TV en stund före händelsen, oftast 30–90 sekunder före, så att den inte missas (händelserna registreras med olika fördröjning). Videon kräver inloggning och prenumeration på Leijonat TV.","▶ avaa Leijonat TV:n hetkeä ennen tapahtumaa, yleensä 30–90 sekuntia ennen, jotta se ei jää näkemättä (tapahtumat kirjataan vaihtelevalla viiveellä). Video vaatii kirjautumisen ja tilauksen Leijonat TV:hen.")}</p>`:"";
     const tvLink=tv?` <a href="${esc(ltvUrl(m))}" target="_blank" rel="noopener">${T("Se på Leijonat TV ↗","Katso Leijonat TV:ssä ↗")}</a>`:"";
     return back+matchHeader(m)+tabs+(S.ev?editor(m):"")+body+tvNote
       +`<p class="note">${T("Hämtad från tulospalvelu och uppdateras automatiskt.","Haettu tulospalvelusta, päivittyy automaattisesti.")}${s.pm?" "+T("Tryck på På isen vid ett mål för att fylla i +/-.","Täytä +/- painamalla maalin kohdalla Jäällä."):""} ${link}${tvLink}</p>`+footer;
@@ -917,12 +917,17 @@ async function tp(path,params){
 /* ---------- Leijonat TV ----------
    Sändningar och händelser från Leijonat TV (plattformen LiveArena). Odokumenterat men öppet API utan
    inloggning, som tillåter anrop från andra webbsidor (CORS). Händelserna har klockslag, så videotiden
-   blir klockslaget minus sändningens start. Händelser registreras en stund efter att de hänt, därför
-   startar länken LTV_LEAD sekunder tidigare. Själva videon kräver inloggning och prenumeration.
+   blir klockslaget minus sändningens start. Klockslaget är när händelsen registrerades, inte när den hände:
+   uppmätt mot matchklockan i videon kom registreringen 14–77 s efteråt, och ibland flera minuter för sent.
+   Därför: 1) en händelse kan inte ha hänt senare än en senare händelse registrerades minus skillnaden i
+   matchtid (klockan går aldrig fortare än verkligheten), och 2) länken startar LTV_LEAD sekunder före det.
+   Målet är att aldrig starta för sent, hellre en stund för tidigt. Leijonat TV:s exakta klockdata kräver
+   inloggning (Gold) och kan inte användas. Själva videon kräver inloggning och prenumeration.
    Bara videotiderna sparas, inga namn. */
 const LTV_API="https://api.livearenasports.com/";
 const LTV_SITE="https://www.leijonat.tv/";
-const LTV_LEAD=20;
+const LTV_LEAD=100;
+const LTV_V=2; /* höj när uträkningen ändras, så att sparade tider räknas om */
 const LTV_RETRY=6*36e5;
 const ltvBusy=new Set();
 async function ltvGet(path,params){
@@ -934,7 +939,7 @@ async function ltvGet(path,params){
    kontrolleras igen efter sex timmar (händelser och sändningar kan komma in i efterhand). */
 function ltvStale(m){
   if(!m.gid||!m.sheet||!Array.isArray(m.sheet.ev))return false;
-  if(!m.ltv)return true;
+  if(!m.ltv||(m.ltv.id&&(m.ltv.v||1)<LTV_V))return true;
   const recent=m.date>=new Date(Date.now()-TP_RECENT_DAYS*864e5).toISOString().slice(0,10);
   return (recent||m.ltv.err)&&Date.now()-(m.ltv.at||0)>LTV_RETRY;
 }
@@ -943,12 +948,16 @@ async function ltvLoad(m,season){
   const b=(Array.isArray(bs)?bs:[]).find(x=>String(x.extId)===String(m.gid)&&!x.cancelled);
   const ss=b&&Date.parse(b.streamStart);
   if(!b||!ss)return {at:Date.now()};
-  const evs=await ltvGet("match-event",{"broadcast-id":b.id,"site-id":"FIHA"}),t={};
-  (Array.isArray(evs)?evs:[]).forEach(e=>{
-    const k=e.eventType==="GOAL"?"g":e.eventType==="PENALTY"?"u":"",at=Date.parse(e.timeStamp);
-    if(k&&at&&e.timeInSecs!=null)t[k+e.timeInSecs]=Math.max(0,Math.round((at-ss)/1000)-LTV_LEAD);
-  });
-  return {at:Date.now(),id:b.id,t};
+  const evs=await ltvGet("match-event",{"broadcast-id":b.id,"site-id":"FIHA"});
+  return {at:Date.now(),id:b.id,v:LTV_V,t:ltvTimes(evs,ss)};
+}
+/* Videosekund där länken startar, per händelse ("g"/"u" + matchsekund). */
+function ltvTimes(evs,ss){
+  const L=(Array.isArray(evs)?evs:[]).map(e=>({k:e.eventType==="GOAL"?"g":e.eventType==="PENALTY"?"u":"",g:Number(e.timeInSecs),reg:(Date.parse(e.timeStamp)-ss)/1000}))
+    .filter(e=>e.k&&Number.isFinite(e.g)&&Number.isFinite(e.reg)).sort((a,b)=>a.g-b.g);
+  const t={};let lo=Infinity;
+  for(let i=L.length-1;i>=0;i--){const e=L[i];lo=Math.min(lo,e.reg-e.g);t[e.k+e.g]=Math.max(0,Math.round(e.g+lo-LTV_LEAD))}
+  return t;
 }
 function ltvCheck(m){
   const s=cur();

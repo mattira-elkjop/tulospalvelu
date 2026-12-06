@@ -570,11 +570,11 @@ test("matchvyn: ▶-länkar till Leijonat TV för mål och utvisningar", async (
   A.setMid(m.id); A.S.tab = "matcher";
   A.viewMatch(m);
   await new Promise(r => setImmediate(r));
-  assert.deepEqual(plain(m.ltv.t), { g100: 380, u300: 680, g2500: 4980 }, "videotid = klockslag − sändningsstart − 20 s");
+  assert.deepEqual(plain(m.ltv.t), { g100: 300, u300: 600, g2500: 4900 }, "videotid = klockslag − sändningsstart − 100 s");
   assert.ok(!JSON.stringify(m.ltv).includes("ska inte sparas"), "inga namn sparas");
   const html = A.viewMatch(m);
   assert.equal((html.match(/class="ltv"/g) || []).length, 3, "två mål och en utvisning får länk, målet i period 2 saknar händelse");
-  assert.match(html, /leijonat\.tv\/sv\/game\?ext-id=1001&amp;season-id=2027&amp;t=380/);
+  assert.match(html, /leijonat\.tv\/sv\/game\?ext-id=1001&amp;season-id=2027&amp;t=300/);
   assert.match(html, /Se på Leijonat TV ↗/);
   // gammal match hämtas inte igen
   const n = A.calls.filter(c => c === "broadcast/").length;
@@ -584,4 +584,22 @@ test("matchvyn: ▶-länkar till Leijonat TV för mål och utvisningar", async (
   A.setMid(m2.id); A.viewMatch(m2); await new Promise(r => setImmediate(r));
   assert.equal(m2.ltv.id, undefined);
   assert.doesNotMatch(A.viewMatch(m2), /class="ltv"|Leijonat TV ↗/);
+});
+
+test("Leijonat TV: sent registrerad händelse rättas med senare händelser, gamla tider räknas om", async () => {
+  const d = baseData();
+  const start = Date.parse("2026-10-10T09:55:00Z"), at = s => new Date(start + s * 1000).toISOString();
+  d.ltv = {
+    b: { 1001: [{ id: "b1", extId: "1001", streamStart: new Date(start).toISOString() }] },
+    // målet vid 100 registrerades 10 min för sent (1000 s), utvisningen vid 300 i tid (700 s)
+    ev: { b1: [{ eventType: "GOAL", timeInSecs: 100, timeStamp: at(1000) }, { eventType: "PENALTY", timeInSecs: 300, timeStamp: at(700) }] },
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const m = matchByGid(A, 1001);
+  m.ltv = { at: Date.now(), id: "b1", t: { g100: 980 } }; // sparat med gamla uträkningen (version 1)
+  A.setMid(m.id); A.viewMatch(m); await new Promise(r => setImmediate(r));
+  assert.equal(m.ltv.v, 2, "räknas om");
+  assert.equal(m.ltv.t.g100, 700 - 200 - 100, "senast 200 s matchtid före utvisningens registrering, minus 100 s");
+  assert.equal(m.ltv.t.u300, 600);
 });
