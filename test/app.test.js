@@ -44,6 +44,7 @@ function baseData() {
 function makeApp(data, opts = {}) {
   const store = new Map(Object.entries(opts.storage || {}));
   const calls = [];
+  const listeners = {};
   const el = { innerHTML: "", contains: () => false, insertBefore() {}, scrollIntoView() {} };
   const ctx = {
     console, URL, URLSearchParams, Blob: class {}, File: class {},
@@ -51,7 +52,7 @@ function makeApp(data, opts = {}) {
     navigator: { language: opts.lang || "sv" },
     location: { protocol: "https:", hostname: "example.test", origin: "https://example.test" },
     window: { scrollY: 0, scrollTo() {} },
-    document: { querySelector: () => el, addEventListener() {}, activeElement: null, body: { classList: { toggle() {} } }, documentElement: { lang: "" }, title: "", getElementById: () => null, createElement: () => ({}) },
+    document: { querySelector: () => el, addEventListener: (type, fn) => (listeners[type] = listeners[type] || []).push(fn), activeElement: null, body: { classList: { toggle() {} } }, documentElement: { lang: "" }, title: "", getElementById: () => null, createElement: () => ({}) },
     setTimeout: () => 0, clearTimeout: () => {},
     fetch: async url => {
       const u = new URL(url), p = u.pathname.replace(/^\/+/, ""), q = Object.fromEntries(u.searchParams);
@@ -76,6 +77,9 @@ function makeApp(data, opts = {}) {
   A.cur().tp = { ...tpSeason };
   A.calls = calls;
   A.store = store;
+  // simulera tryck på en knapp med data-a och data-*, eller ändring i ett fält
+  A.click = dataset => (listeners.click || []).forEach(fn => fn({ target: { closest: sel => (sel === "[data-a]" ? { dataset } : null) } }));
+  A.change = (id, value) => (listeners.change || []).forEach(fn => fn({ target: { id, value, blur() {} } }));
   return A;
 }
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -602,4 +606,50 @@ test("Leijonat TV: sent registrerad händelse rättas med senare händelser, gam
   assert.equal(m.ltv.v, 2, "räknas om");
   assert.equal(m.ltv.t.g100, 700 - 200 - 100, "senast 200 s matchtid före utvisningens registrering, minus 100 s");
   assert.equal(m.ltv.t.u300, 600);
+});
+
+test("tillbaka från en match som öppnats från spelarsidan går till spelarsidan", async () => {
+  const A = makeApp(baseData());
+  await A.tpSync(false);
+  const p = byNr(A, 5)[0], m = matchByGid(A, 1001);
+  A.S.tab = "spel"; A.S.pid = p.id;
+  A.click({ a: "pm-open", id: m.id });
+  assert.equal(A.S.tab, "matcher"); assert.equal(A.S.mid, m.id); assert.equal(A.S.pid, null);
+  assert.match(A.viewMatch(m), new RegExp("← " + p.name));
+  A.click({ a: "m-back" });
+  assert.equal(A.S.tab, "spel"); assert.equal(A.S.pid, p.id, "tillbaka på spelarsidan"); assert.equal(A.S.mid, null);
+  // öppnad från matchlistan: tillbaka till listan
+  A.click({ a: "tab", v: "matcher" });
+  A.click({ a: "m-open", id: m.id });
+  assert.match(A.viewMatch(m), /← Alla matcher/);
+  A.click({ a: "m-back" });
+  assert.equal(A.S.tab, "matcher"); assert.equal(A.S.mid, null); assert.equal(A.S.pid, null);
+});
+
+test("matchvyn: filter på händelsetyp och spelare", async () => {
+  const d = baseData();
+  d.reports[1001].push({ Type: "GK_change", TeamId: OPP, Period: 2, GameTime: 1600, GoalkeeperJersey: 30, GoalkeeperName: "", PreviousGoalkeeperJersey: 1 });
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const m = matchByGid(A, 1001);
+  A.click({ a: "m-open", id: m.id });
+  const n = html => (html.match(/class="tl /g) || []).length;
+  assert.equal(n(A.viewMatch(m)), 5, "tre mål, en utvisning, ett målvaktsbyte");
+  assert.match(A.viewMatch(m), /data-a="mflt-k" data-v="gk"/);
+  A.click({ a: "mflt-k", v: "g" });
+  assert.equal(n(A.viewMatch(m)), 3);
+  A.click({ a: "mflt-k", v: "u" });
+  assert.equal(n(A.viewMatch(m)), 1);
+  A.click({ a: "mflt-k", v: "" });
+  // #11 hos hemmalaget: assist på första målet och utvisningen
+  assert.match(A.viewMatch(m), /<option value="h:11"/);
+  A.change("mflt-p", "h:11");
+  assert.equal(n(A.viewMatch(m)), 2);
+  A.click({ a: "mflt-k", v: "g" });
+  assert.equal(n(A.viewMatch(m)), 1);
+  A.change("mflt-p", "a:30");
+  assert.match(A.viewMatch(m), /Inga händelser matchar filtret/);
+  // ny match nollställer filtret
+  A.click({ a: "m-open", id: matchByGid(A, 1002).id });
+  assert.deepEqual(plain(A.S.mflt), { k: "", p: "" });
 });
