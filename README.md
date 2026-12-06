@@ -7,6 +7,7 @@ Intern poängliga för juniorhockeylag, på svenska och finska. Appen hämtar ma
 - **Seriematcher** hämtas automatiskt och är låsta, så att de alltid stämmer med tulospalvelu. +/- kan fyllas i för hand där serien inte för det.
 - **Träningsmatcher och turneringar** läggs till för hand. Listorna kan filtreras på matchtyp och period.
 - **Serier utan resultat** (t.ex. U10 Leijonaliiga) hämtas från spelschemat, och ni fyller i slutresultatet själva.
+- **Matchvyn** visar händelserna i en tidslinje. Har matchen sänts på Leijonat TV får mål och utvisningar en ▶-länk som öppnar videon strax före händelsen, i Leijonat TV-appen om den finns på telefonen. Videon kräver inloggning och prenumeration på Leijonat TV.
 - Datan sparas i webbläsaren och kan exporteras och importeras som CSV.
 
 ## Utveckling

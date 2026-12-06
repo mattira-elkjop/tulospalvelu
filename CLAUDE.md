@@ -51,7 +51,8 @@ D = { v:2, last:ISO|null, changes:Number, seasons:[{
             gid?, nores?, res?:[egna,insläppta], xgid?, notGid?:[GameID],
             gk?:[{pid, sv, ga, w:0|1, sec}],                 // egna målvakter i matchen (från protokollet)
             nostats?, ores?:[egna,insläppta],               // resultatmatch: officiellt resultat utan protokoll (U11–U12)
-            sheet?:{h, a, home, time, rink, spec, ft, ps:{n,g,sv,pim,pp}, refs, ev:[...], gk:[...]}}],  // protokollet för matchvyn
+            sheet?:{h, a, home, time, rink, spec, ft, ps:{n,g,sv,pim,pp}, refs, ev:[...], gk:[...]},  // protokollet för matchvyn
+            ltv?:{at, id?, t?:{"g71":273, "u697":1163}, err?}}],  // Leijonat TV: sändnings-id och videosekund per mål/utvisning (nyckel typ+matchsekund)
   goals:[{id, mid, k?, so?, pp?, scorer, a1, a2, ice:[pid], ts}],  // k = händelse-ID ("Goal_9"), so = avgörande straffslag, pp = powerplay
   ga:[{id, mid, k?, so?, pp?, ice:[pid], ts}],
   pens:[{id, mid, pid, min, ts}]
@@ -85,6 +86,8 @@ Resultat: `ores` om det finns, annars räknat från målen om det finns mål (el
 ### Matchvyn
 
 Låsta matcher med `sheet` visar en matchrapport: rubrik (lag, resultat, periodresultat, efter förlängning/straffar, tid, rink, publik) och tre flikar. Hemmalaget har färgen `--home` (blå) och bortalaget `--away` (orange) i rubrik, tidslinje och periodtabell. Hemmalagets händelser står till vänster och bortalagets speglat till höger (`.tl.h` / `.tl.a`). Eget lag märks "Vårt lag" i rubriken. **Händelser** är en tidslinje per period med tid (mm:ss i matchtid), båda lagens mål (assist, måltyp: YV, AV, TM, VT, TV, RL, VL, SR via `GT`), missade straffslag, utvisningar med orsak (FI på finska, EN på svenska) och målvaktsbyten. Egna mål har knappen På isen när +/- är påslaget. **Statistik** visar mål, skott på mål (motståndarens räddningar plus egna mål), räddningar, utvisningsminuter och PP-mål per period, båda lagens målvakter och domare. **Laget** visar egna utespelares mål, assist, poäng, utvisningar och +/- i matchen, samt målvakterna. `m.sheet` byggs av `tpSheet` vid importen (inga extra anrop) och sparas bara lokalt, inte i CSV: matcher utan `sheet`, eller med en äldre `sheet.v` än `TP_SHEET_V`, hämtas om en gång. Höj `TP_SHEET_V` när `tpSheet` ändras. Protokollet saknar ibland namnet (bara tröjnummer, `"Name":" "`, ca 5 % av utvisningarna), och då tas namnet från matchens laguppställning (`getsummary`, båda lagen). Schema- och resultatmatcher får `tpSheetBasic` (lag, tid, rink, periodresultat om de finns) och den redigerbara vyn.
+
+**Leijonat TV-klipp:** när en låst match med protokoll öppnas hämtar `ltvCheck` sändningen och dess händelser från Leijonat TV (se nedan) och sparar videosekunden per mål och utvisning i `m.ltv` (inga namn). Mål och utvisningar får då en ▶-länk `https://www.leijonat.tv/{sv|fi}/game?ext-id={GameID}&season-id={season}&t={sek}`, och noten under matchen får "Se på Leijonat TV ↗". Videotid = händelsens klockslag − sändningens `streamStart` − `LTV_LEAD` (20 s, eftersom händelser registreras efter att de hänt). Leijonat TV drar själv av en justering per serie (`broadcast/rules/match-event-offset`), men den kräver inloggning, därför den fasta marginalen. Ihopparning: Leijonat TV:s `eventType` (GOAL/PENALTY) + `timeInSecs` = protokollets typ + `GameTime` (11 av 11 för MIF–Kraft). Hämtas en gång per match, matcher från de senaste 3 dagarna och misslyckade hämtningar igen efter 6 timmar. Matcher utan sändning får inga länkar. Leijonat TV har app-länkar för Android (`assetlinks.json`, `com.livearena.fiha.play`) och iOS (`apple-app-site-association`), så länkarna öppnas i Leijonat TV-appen om den är installerad, annars i webbläsaren. Videon kräver inloggning och prenumeration.
 
 ### Hämtning (`tpSync`)
 
@@ -160,6 +163,17 @@ Inget officiellt API, men öppna interna JSON-endpoints (GET, `accept: applicati
 
 **CORS:** tjänsten skickar inga CORS-headers. Därför går alla anrop via `proxy/worker.js`, **driftsatt på https://tulospalvelu-proxy.matti-rantakangas.workers.dev/** (konstanten `TP_DEFAULT_PROXY`). Workern släpper bara igenom endpointsen ovan. Den uppdateras inte automatiskt från repot: ändras `worker.js` måste den klistras in och driftsättas igen i Cloudflare-panelen. Användaren kan ange en annan proxy under Data → Anslutning (`lp_proxy`).
 
+## Leijonat TV (api.livearenasports.com)
+
+Leijonat TV körs på plattformen LiveArena Sports (site-id `FIHA`). Odokumenterat API, men sändningar och händelser kan läsas utan inloggning och tjänsten tillåter CORS, så appen anropar den direkt (inte via Workern). Header `site-id: FIHA`.
+
+| Syfte | Endpoint | Parametrar |
+|---|---|---|
+| Sändning för en tulospalvelu-match | `broadcast/` | `external-broadcast-id={GameID}, season, page-size` → lista med `id, extId, streamStart, start, end, competition, cancelled` |
+| Händelser | `match-event` | `broadcast-id, site-id=FIHA` → `eventType` (GOAL/PENALTY), `period, minutes, seconds, timeInSecs, timeStamp` (UTC), namn (används inte) |
+
+Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. Spelaren läser `?t=` (sekunder) och startar där. Leijonat TV:s egen delningslänk har formen `/{lang}/game/{broadcastId}?t=`.
+
 ## Verifierat (2026-11-23)
 
 - MIF U13: 14 matcher, 55–88. Spelade matcher, mål, assist och utvisningsminuter per spelare stämmer exakt mot tulospalvelus egna summeringar.
@@ -167,6 +181,7 @@ Inget officiellt API, men öppna interna JSON-endpoints (GET, `accept: applicati
 - Testerna (27 st, varav 4 för Workern): (resultatmatcher U11–U12, förklaring för U10, matchvyns tidslinje och statistik, målvakter, hämtning, låsning och +/- som finns kvar, officiell +/-, krockval, filter och skärmbildsläge, serie utan resultat, dölja och koppla loss, CSV, språk, uträknad tabell, officiell tabell och serielista, straffläggning, powerplay och +/-).
 - U20 SM-serien (Ässät): matcher, mål, assist, utvisningsminuter och +/- för alla 35 spelare stämmer exakt mot tulospalvelus serielista. Målvakter: matcher i mål, räddningar och insläppta stämmer exakt för alla tre mot `getgoalkeepers`. Målvaktsvinster = lagets vinster (U20 7, U13 4). Minuter per match: U13 45, U20 58–65 (målvakt ute i slutet, förlängning). MIF U13: den uträknade tabellen stämmer med matchsiffrorna.
 - Matchvy mot riktig data (MIF–Kraft 5–1): skott på mål stämmer (MIF 41 = Krafts 36 räddningar + 5 mål), Krafts målvaktsbyte vid 25:29 (2–0) delar insläppta 2 + 3. U11 (EVU Blue): 10 resultatmatcher, tabell med 24 lag. U10: 6 schemamatcher med förklaring. U20: "Efter straffläggning" och målvaktsbyten i tidslinjen.
+- Leijonat TV (2026-12-06): MIF–Kraft 21.11 fick ▶-länk på alla 11 mål och utvisningar (första målet 1:11 → videosekund 273), målvaktsbytet ingen. Testerna är nu 30. **Inte verifierat:** att videon träffar rätt (kräver prenumeration) och att Leijonat TV-appen tar emot `t=`.
 - **Inte testat på riktiga telefoner.**
 
 ## Idéer som inte är gjorda

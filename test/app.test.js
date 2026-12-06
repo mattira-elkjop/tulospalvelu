@@ -64,6 +64,8 @@ function makeApp(data, opts = {}) {
       else if (p === "serie/helpers/getsubserie") body = data.sub || { playerStatistics: false, showStandings: false, winPoints: 2, serieId: 9 };
       else if (p === "serie/helpers/getstandings" && data.standings) body = data.standings;
       else if (p === "helpers/getplayers" && data.players) body = { Players: data.players };
+      else if (p === "broadcast/" && data.ltv) body = data.ltv.b[q["external-broadcast-id"]] || [];
+      else if (p === "match-event" && data.ltv) body = data.ltv.ev[q["broadcast-id"]] || [];
       else return { ok: false, status: 404, json: async () => ({}) };
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) };
     },
@@ -547,4 +549,39 @@ test("serie utan resultat (U10): inrapporterat slutresultat tas in som officiell
   d.games[1].GameStatus = 2; d.games[1].HomeGoals = 2; d.games[1].AwayGoals = 4;
   await A.tpSync(false);
   assert.deepEqual([...A.score(matchByGid(A, 2102))], [2, 4]);
+});
+
+test("matchvyn: ▶-länkar till Leijonat TV för mål och utvisningar", async () => {
+  const d = baseData();
+  const start = Date.parse("2026-10-10T09:55:00Z");
+  const at = s => new Date(start + s * 1000).toISOString();
+  d.ltv = {
+    b: { 1001: [{ id: "b1", extId: "1001", streamStart: new Date(start).toISOString(), cancelled: false }] },
+    ev: { b1: [
+      { eventType: "GOAL", timeInSecs: 100, timeStamp: at(400) },
+      { eventType: "PENALTY", timeInSecs: 300, timeStamp: at(700) },
+      { eventType: "GOAL", timeInSecs: 2500, timeStamp: at(5000), actionPlayer: { name: "ska inte sparas" } },
+      { eventType: "TIMEOUT", timeInSecs: 1000, timeStamp: at(2000) },
+    ] },
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const m = matchByGid(A, 1001), m2 = matchByGid(A, 1002);
+  A.setMid(m.id); A.S.tab = "matcher";
+  A.viewMatch(m);
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(plain(m.ltv.t), { g100: 380, u300: 680, g2500: 4980 }, "videotid = klockslag − sändningsstart − 20 s");
+  assert.ok(!JSON.stringify(m.ltv).includes("ska inte sparas"), "inga namn sparas");
+  const html = A.viewMatch(m);
+  assert.equal((html.match(/class="ltv"/g) || []).length, 3, "två mål och en utvisning får länk, målet i period 2 saknar händelse");
+  assert.match(html, /leijonat\.tv\/sv\/game\?ext-id=1001&amp;season-id=2027&amp;t=380/);
+  assert.match(html, /Se på Leijonat TV ↗/);
+  // gammal match hämtas inte igen
+  const n = A.calls.filter(c => c === "broadcast/").length;
+  A.viewMatch(m); await new Promise(r => setImmediate(r));
+  assert.equal(A.calls.filter(c => c === "broadcast/").length, n);
+  // match utan sändning: ingen länk
+  A.setMid(m2.id); A.viewMatch(m2); await new Promise(r => setImmediate(r));
+  assert.equal(m2.ltv.id, undefined);
+  assert.doesNotMatch(A.viewMatch(m2), /class="ltv"|Leijonat TV ↗/);
 });
