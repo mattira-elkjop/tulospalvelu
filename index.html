@@ -290,6 +290,7 @@ table.car tr.tot td{font-weight:700;border-top:1px solid var(--line)}
 .cmp{display:flex;flex-direction:column;gap:10px}
 .ci .cr{display:flex;align-items:center;gap:8px}
 .ci .cl{flex:1;text-align:center;font-size:13px;color:var(--muted)}
+.ci .cl small{display:block;font-size:10px;line-height:1.2}
 .ci .cv{min-width:52px;font:600 17px var(--font-d);font-variant-numeric:tabular-nums;color:var(--muted)}
 .ci .cv.a{text-align:right}
 .ci .cv.best{color:var(--ink);font-weight:700}
@@ -1957,7 +1958,7 @@ function previewCard(g,featured,detail){
     rows.push([T("Poäng","Pisteet"),rh.pts,ra.pts]);
     if(rh.gp&&ra.gp)rows.push([T("Mål per match","Maaleja / ottelu"),pg(rh,"gf"),pg(ra,"gf"),dec],[T("Insläppta per match","Päästettyjä / ottelu"),pg(rh,"ga"),pg(ra,"ga"),{...dec,low:true}]);
   }
-  if(fh.length||fa.length)rows.push([T("Form","Vire"),formHtml(fh),formHtml(fa),{html:true}]);
+  if(fh.length||fa.length)rows.push([T("Form<small>senaste 5 i serien</small>","Vire<small>5 viim. sarjassa</small>"),formHtml(fh),formHtml(fa),{html:true}]);
   const cmp=rows.length?`<div class="ngcmp">${cmpRows(rows)}</div>`:"";
   const i=upcoming().indexOf(g);
   return `<div class="card nextg${n===0?" today":""}">
@@ -2335,7 +2336,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="30e23a2c2959";
+const APP_V="4599f1c0cf30";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){

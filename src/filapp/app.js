@@ -1546,7 +1546,7 @@ function previewCard(g,featured,detail){
     rows.push([T("Poäng","Pisteet"),rh.pts,ra.pts]);
     if(rh.gp&&ra.gp)rows.push([T("Mål per match","Maaleja / ottelu"),pg(rh,"gf"),pg(ra,"gf"),dec],[T("Insläppta per match","Päästettyjä / ottelu"),pg(rh,"ga"),pg(ra,"ga"),{...dec,low:true}]);
   }
-  if(fh.length||fa.length)rows.push([T("Form","Vire"),formHtml(fh),formHtml(fa),{html:true}]);
+  if(fh.length||fa.length)rows.push([T("Form<small>senaste 5 i serien</small>","Vire<small>5 viim. sarjassa</small>"),formHtml(fh),formHtml(fa),{html:true}]);
   const cmp=rows.length?`<div class="ngcmp">${cmpRows(rows)}</div>`:"";
   const i=upcoming().indexOf(g);
   return `<div class="card nextg${n===0?" today":""}">
