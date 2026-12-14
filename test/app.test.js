@@ -12,7 +12,7 @@ const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,
- careerLoad,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
+ careerLoad,careerReg,REG,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -770,6 +770,9 @@ test("följa spelare: från serielistan, sök bland hämtade serier, sparas bara
   assert.match(html, /data-a="fp-open" data-id="1"/);
   // det egna lagets spelare: karriär och klipp på spelarsidan
   const own = A.cur().players.find(p => p.tpid === 1);
+  assert.match(A.viewPlayer(own), /Hämtar från registret/, "registret frågas först");
+  await A.careerReg(1);
+  assert.equal(A.REG[1], "none", "inget register (fejkad tulospalvelu)");
   assert.match(A.viewPlayer(own), /Hämta karriären[\s\S]*Hämta klipp/);
   // följ motståndarlaget: blir ett nytt lag
   const n = A.D.seasons.length;
@@ -886,7 +889,7 @@ test("karriär: registret i Workern används för de säsonger det täcker, rest
   assert.deepEqual(plain(car.rows.map(r => [r.season, r.ssid, r.g])), [[now, 1, 4], [now - 1, 77, 9], [now - 2, 66, 5]], "ofärdig säsong i registret används inte");
   assert.equal(car.y, now - 14, "födelseåret från registret");
   assert.equal(car.reg.n, 2);
-  assert.match(A.viewScout(A.scoutInfo(501)), /2 säsonger kommer från registret/);
+  assert.match(A.viewScout(A.scoutInfo(501)), /2 säsonger från registret/);
 });
 
 test("karriär: målvaktsstatistik från målvaktslistan (eget ID, spelaren i LinkID), båda rollerna", async () => {
@@ -958,4 +961,50 @@ test("karriär: närområdet = serier där klubbarna i spelarens serie spelar, h
   await A.careerLoad(501);
   assert.deepEqual(plain(got.sort()), [`${now - 1}:3`, `${now - 1}:4`, `${now}:1`, `${now}:2`]);
   assert.match(A.viewScout(A.scoutInfo(501)), /id="car-scope"[\s\S]*Hela landet/);
+});
+
+test("karriär: registret visas direkt när spelaren öppnas, knappen söker bara saknade säsonger", async () => {
+  const d = statsData();
+  const A0 = makeApp(d), now = A0.tpSeasonNow(), yob = now - 14;
+  let reg = 0, direct = 0, gk = 0;
+  const regRows = [
+    { season: now, ssid: 1, tid: 7, team: "Lag", gp: 5, g: 4, a: 1, u: 0, yob, sn: "U14" },
+    { season: now - 1, ssid: 77, tid: 7, team: "Annat lag", gp: 20, g: 9, a: 4, u: 6, yob, sn: "U13 lohko 2" },
+  ];
+  let seasons = [{ season: now, done: 1, at: 5 }, { season: now - 1, done: 1, at: 5 }];
+  d.tp = {
+    career: () => { reg++; return { rows: regRows, seasons }; },
+    "helpers/getlevels": () => { direct++; return []; },
+    // målvaktslistan (litet anrop per serie) hämtas i bakgrunden, bara en gång per serie
+    "helpers/getgoalkeepers": q => { gk++; return { Players: q.subSerieId === "77" ? [{ PlayerID: 9, LinkID: "12345678" + "501" + "87654321", TeamID: 7, GoalieGames: 20, GoaliePlayedGames: 18, GoalieGoalsAgainst: 40, GoalieSaves: 400 }] : [] }; },
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const x = () => A.scoutInfo(501);
+  // första visningen: frågar registret i bakgrunden
+  assert.match(A.viewScout(x()), /Hämtar från registret/);
+  await A.careerReg(501);
+  assert.equal(reg, 1);
+  const c = A.SC[501].car;
+  assert.deepEqual(plain(c.rows.map(r => [r.season, r.ssid])), [[now, 1], [now - 1, 77]]);
+  assert.equal(c.y, yob);
+  assert.equal(gk, 2);
+  assert.deepEqual(plain(c.rows.map(r => [r.gq, r.gg])), [[1, 0], [1, 20]]);
+  let h = A.viewScout(x());
+  assert.match(h, /U13 lohko 2/);
+  assert.match(h, /Som målvakt/, "ren målvakt den säsongen (20 av 20 matcher)");
+  assert.match(h, /Sök saknade säsonger \(1\)/, "åldern 12 (now-2) saknas");
+  assert.match(h, new RegExp("Saknas i registret: " + (now - 3) + "–" + String(now - 2).slice(2)));
+  // samma besök: inget nytt anrop
+  await A.careerReg(501);
+  assert.equal(reg, 1);
+  assert.equal(direct, 0, "inget hämtas från tulospalvelu utan knappen");
+  // registret täcker allt: ingen knapp
+  seasons = seasons.concat([{ season: now - 2, done: 1, at: 5 }]);
+  delete A.REG[501];
+  await A.careerReg(501);
+  assert.equal(gk, 2, "målvaktssiffrorna behålls när registret läses igen");
+  h = A.viewScout(x());
+  assert.match(h, /Alla säsonger finns i registret/);
+  assert.doesNotMatch(h, /data-a="car-load"/);
 });
