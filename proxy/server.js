@@ -19,6 +19,7 @@ const ALLOWED = new Set([
   "gamereport/getgamereportdata",
   "game/helpers/getsummary",
   "helpers/getplayers",
+  "helpers/getgoalkeepers",
   "serie/helpers/getstandings",
 ]);
 const cache = new Map();
@@ -30,9 +31,9 @@ async function proxy(apiPath, search, res) {
   }
   const sp = new URLSearchParams(search);
   sp.delete("v"); // versionen är bara till för Workerns cache
-  const pid = apiPath === "helpers/getplayers" ? sp.get("pid") : null; // som Workern: bara en spelares rader
+  const pid = apiPath === "helpers/getplayers" || apiPath === "helpers/getgoalkeepers" ? sp.get("pid") : null; // som Workern: bara en spelares rader
   sp.delete("pid");
-  const one = body => { if (!pid) return body; try { return JSON.stringify({ Players: (JSON.parse(body).Players || []).filter(p => String(p.PlayerID) === pid) }); } catch (e) { return body; } };
+  const one = body => { if (!pid) return body; try { return JSON.stringify({ Players: (JSON.parse(body).Players || []).filter(p => String(p.PlayerID) === pid || (/^\d{17,}$/.test(String(p.LinkID || "")) && String(p.LinkID).slice(8, -8) === pid)) }); } catch (e) { return body; } };
   const url = UPSTREAM + apiPath + (sp.toString() ? "?" + sp : "");
   const hit = cache.get(url);
   if (hit && Date.now() - hit.t < CACHE_MS) {

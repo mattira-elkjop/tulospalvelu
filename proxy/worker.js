@@ -8,7 +8,8 @@
 // laguppställningar. Appen skickar med ?v=<version> för dem. Samma version ger samma svar,
 // så alla användare delar en hämtning från tulospalvelu. v skickas inte vidare till tulospalvelu.
 //
-// Karriärsökning: helpers/getplayers med ?pid=<PlayerID> svarar bara med den spelarens rader.
+// Karriärsökning: helpers/getplayers och helpers/getgoalkeepers med ?pid=<PlayerID> svarar bara med den
+// spelarens rader.
 // Appen går igenom alla serier på en åldersnivå, så hela svaret (upp till 400 kB per serie) stannar
 // här. Hela svaret sparas i Cloudflares cache (Cache API, inte KV): 30 dagar för tidigare säsonger
 // (de ändras inte),
@@ -32,8 +33,11 @@ const ALLOWED = new Set([
   "gamereport/getgamereportdata",
   "game/helpers/getsummary",
   "helpers/getplayers",
+  "helpers/getgoalkeepers",
   "serie/helpers/getstandings",
 ]);
+// Svar som kan filtreras på en spelare med ?pid= (karriären)
+const PER_PLAYER = new Set(["helpers/getplayers", "helpers/getgoalkeepers"]);
 // Svar som får cachas i KV när appen anger en version (?v=)
 const VERSIONED = new Set(["gamereport/getgamereportdata", "game/helpers/getsummary"]);
 const KV_TTL = 30 * 24 * 3600; // 30 dagar
@@ -61,7 +65,7 @@ export default {
 
     const ver = url.searchParams.get("v");
     url.searchParams.delete("v");
-    const pid = path === "helpers/getplayers" ? url.searchParams.get("pid") : null;
+    const pid = PER_PLAYER.has(path) ? url.searchParams.get("pid") : null;
     url.searchParams.delete("pid");
     const target = UPSTREAM + path + (url.searchParams.toString() ? "?" + url.searchParams : "");
     if (pid) return onePlayer(target, pid, Number(url.searchParams.get("season")) < seasonNow(), ctx);
@@ -81,6 +85,11 @@ export default {
   },
 };
 
+// Målvaktslistan (helpers/getgoalkeepers) har ett eget, annat PlayerID. Spelarens vanliga PlayerID finns
+// i LinkID: 8 slumpsiffror + PlayerID + 8 slumpsiffror (kontrollerat 2026-12-14 för alla målvakter i
+// U14–U20-serierna, ingen avvikelse).
+const linkPid = l => { const s = String(l || ""); return /^\d{17,}$/.test(s) ? s.slice(8, -8) : ""; };
+
 // Statistik för en spelare i en serie: hela svaret cachas, bara spelarens rader skickas till appen.
 async function onePlayer(target, pid, past, ctx) {
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
@@ -95,7 +104,7 @@ async function onePlayer(target, pid, past, ctx) {
     if (cache) ctx.waitUntil(cache.put(key, new Response(body, { headers: { "cache-control": "public, max-age=" + (past ? 30 * 86400 : 3600) } })));
   }
   let players = [];
-  try { players = (JSON.parse(body).Players || []).filter(p => String(p.PlayerID) === String(pid)); } catch (e) {}
+  try { players = (JSON.parse(body).Players || []).filter(p => String(p.PlayerID) === String(pid) || linkPid(p.LinkID) === String(pid)); } catch (e) {}
   return json(JSON.stringify({ Players: players }), 200, { "x-cache": hit ? "hit" : "miss" });
 }
 
