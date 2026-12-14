@@ -272,6 +272,50 @@ table.car tr.tot td{font-weight:700;border-top:1px solid var(--line)}
 .res.W{background:var(--ok)}.res.L{background:var(--danger)}.res.T{background:var(--tie)}
 .res.rs2{padding:2px 6px;font-size:12px}
 
+/* ny version av appen */
+.updbar{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:0 0 8px;padding:10px 12px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;font-size:14px}
+.updbar .ic{width:18px;height:18px}
+
+/* dela som bild */
+.imgsheet .imgprev{max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.imgsheet .imgprev img{display:block;width:100%}
+.imgacts{display:grid;gap:8px;margin-top:12px}
+.capfoot{text-align:center;font-size:11px;color:var(--muted);margin-top:8px}
+.mhead{position:relative}
+.mhead .mshare{position:absolute;top:10px;right:10px;width:34px;height:34px}
+
+/* jämförelser i liiga-stil (matchen i siffror, nästa match) */
+.cmph{display:flex;justify-content:space-between;font-weight:700;font-size:13px;margin:0 0 10px}
+.cmph span{display:flex;align-items:center;gap:6px}
+.cmp{display:flex;flex-direction:column;gap:10px}
+.ci .cr{display:flex;align-items:center;gap:8px}
+.ci .cl{flex:1;text-align:center;font-size:13px;color:var(--muted)}
+.ci .cv{min-width:52px;font:600 17px var(--font-d);font-variant-numeric:tabular-nums;color:var(--muted)}
+.ci .cv.a{text-align:right}
+.ci .cv.best{color:var(--ink);font-weight:700}
+.ci .cb{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:4px}
+.ci .cb span{height:5px;border-radius:3px;background:var(--track);display:flex;overflow:hidden}
+.ci .cb span:first-child{justify-content:flex-end}
+.ci .cb i{display:block;height:100%;border-radius:3px}
+.ci .cb i.h{background:var(--home)}.ci .cb i.a{background:var(--away)}
+.ci .cb i.lo{opacity:.35}
+.frm{display:inline-flex;gap:3px;vertical-align:middle}
+.frm .res{width:18px;height:18px;font:700 10px var(--font-b);border-radius:4px}
+/* nästa match och matchdag */
+.nextg{padding:14px 12px}
+.nghead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:12px}
+.ngtag{font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.nextg.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.nextg.today .ngtag{background:var(--accent);color:#fff;padding:3px 8px;border-radius:5px}
+.ngt{text-align:center;min-width:76px}
+.ngt b{display:block;font:700 30px/1 var(--font-d);font-variant-numeric:tabular-nums}
+.ngt small{display:block;font-size:12px;color:var(--muted);margin-top:5px;white-space:nowrap}
+.nextg .minfo{text-align:center;margin-top:8px}
+.ngcmp{border-top:1px solid var(--line2);margin-top:14px;padding-top:12px}
+.ngacts{margin:12px 0 0;text-align:center}
+.h2hsum{margin:0 0 8px;font-size:14px}
+.list.flat{border:0;border-top:1px solid var(--line2);border-radius:0;margin:0 -14px -14px;background:transparent}
+
 /* nyckeltal, form, poängkurva */
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
 .kpis.two{grid-template-columns:1fr 1fr}
@@ -417,6 +461,17 @@ function sync(){const s=cur();players=s?s.players.slice().sort(nrCmp):[]}
 const vis=()=>players.filter(p=>!p.hide);
 /* own=false för ändringar som kan hämtas igen från tulospalvelu (räknas inte som osparade) */
 function changed(own){if(own!==false)D.changes=(D.changes||0)+1;persist();sync();render(true)}
+/* Egen data = sådant som inte kan hämtas igen: egna matcher, spelare och händelser, och +/- som fyllts
+   i för hand (mi, eller äldre data i serier där tulospalvelu inte har +/-). Inställningar (dölja spelare,
+   +/- av/på, krockval, ta bort lag) räknas inte. Utan egen data visas inget om osparade ändringar. */
+function ownData(){
+  return D.seasons.some(s=>{
+    const lockedIds=new Set(s.matches.filter(locked).map(m=>m.id));
+    return s.players.some(p=>!p.tpid)||s.matches.some(m=>!m.gid||(!lockedIds.has(m.id)&&(m.players.length||Array.isArray(m.res))))
+      ||s.goals.concat(s.ga,s.pens).some(x=>!lockedIds.has(x.mid))||s.goals.concat(s.ga).some(x=>x.mi||(!s.pmOff&&x.ice&&x.ice.length));
+  });
+}
+const unsaved=()=>(D.changes||0)>0&&ownData();
 const pById=id=>players.find(p=>p.id===id);
 const pname=id=>{const p=pById(id);return p?p.name:T("Okänd spelare","Tuntematon pelaaja")};
 const plabel=id=>{const p=pById(id);return p?"#"+p.nr+" "+p.name:T("Okänd spelare","Tuntematon pelaaja")};
@@ -467,6 +522,7 @@ const ICONS={
   chev:'<path d="M9 5l7 7-7 7"/>',
   play:'<path fill="currentColor" stroke="none" d="M7 4.5v15l12-7.5z"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
+  share:'<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>',
   ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'
 };
 /* Hopfällbara delar (details) behåller öppet/stängt när sidan ritas om */
@@ -603,7 +659,7 @@ const shotHint=()=>`<div class="hint"><span>${T("Tryck på rubriken för att avs
 function head(title,sub,flt,o){
   o=o||{};
   const btn=(a,i,t)=>`<button class="iconbtn" data-a="${a}" title="${t}" aria-label="${t}">${ic(i)}</button>`;
-  const acts=S.shot||o.acts===false?"":`<div class="bacts">${o.copy===false?"":btn("copy","copy",T("Kopiera som text","Kopioi tekstinä"))}${btn("shot","camera",T("Skärmbildsläge","Kuvakaappaustila"))}</div>`;
+  const acts=S.shot||o.acts===false?"":`<div class="bacts">${o.copy===false?"":btn("copy","copy",T("Kopiera som text","Kopioi tekstinä"))}${btn("img","share",T("Dela som bild","Jaa kuvana"))}</div>`;
   return `<div class="banner" ${S.shot?'data-a="unshot"':''}>${o.logo!=null?logo(o.logo):""}<div class="bt"><h1>${title}</h1>${sub||flt?`<p>${sub||""}${flt?`${sub?"<br>":""}<b class="flt">${esc(flt)}</b>`:""}</p>`:""}</div>${acts}</div>`;
 }
 /* ---------- serien: tabell och spelarlista (från tulospalvelu) ---------- */
@@ -757,6 +813,10 @@ function viewTeam(){
   if(R.shotGames||R.pimGames)cards.push(`<div class="card"><h2>${T("Per match","Per ottelu")}</h2><table class="pt"><thead><tr><th></th><th>${esc(s.tp&&s.tp.abbr||s.lag)}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
     ${R.shotGames?`<tr><td>${T("Skott på mål","Laukaukset maalia kohti")}</td><td>${avg(R.shots,R.shotGames)}</td><td>${avg(R.shotsA,R.shotGames)}</td></tr><tr><td>${T("Räddnings%","Torjunta-%")}</td><td>${pctTxt(R.shotsA-R.ga*R.shotGames/Math.max(1,R.gp),R.shotsA)}</td><td>${pctTxt(R.shots-R.gf*R.shotGames/Math.max(1,R.gp),R.shots)}</td></tr>`:""}
     ${R.pimGames?`<tr><td>${T("Utvisningsminuter","Jäähyminuutit")}</td><td>${avg(R.pim,R.pimGames)}</td><td>${avg(R.pimA,R.pimGames)}</td></tr>`:""}</tbody></table></div>`);
+  /* Mot varje motståndare: V–O–F och mål, flest matcher först */
+  const vs=new Map();fMatches().filter(m=>score(m)).forEach(m=>{const k=m.opp||"–",[f,a]=score(m);if(!vs.has(k))vs.set(k,{n:k,gp:0,w:0,t:0,l:0,gf:0,ga:0});const x=vs.get(k);x.gp++;x[f>a?"w":f<a?"l":"t"]++;x.gf+=f;x.ga+=a});
+  if(vs.size>1)cards.push(`<div class="card"><h2>${T("Mot motståndarna","Vastustajittain")}</h2><table class="pt"><thead><tr><th></th><th>${T("M","O")}</th><th>V</th><th>${T("O","T")}</th><th>${T("F","H")}</th><th>${T("Mål","Maalit")}</th></tr></thead><tbody>
+    ${[...vs.values()].sort((x,y)=>y.gp-x.gp||(y.w-y.l)-(x.w-x.l)||x.n.localeCompare(y.n)).map(x=>`<tr><td>${logo(x.n,"s")}${esc(x.n)}</td><td>${x.gp}</td><td>${x.w}</td><td>${x.t}</td><td>${x.l}</td><td>${x.gf}–${x.ga}</td></tr>`).join("")}</tbody></table></div>`);
   if(R.best&&R.gp>1)cards.push(`<div class="card"><table class="pt"><tbody><tr><td>${T("Största vinst","Suurin voitto")}</td><td style="text-align:right">${R.best.d>0?`<b>${R.best.f}–${R.best.a}</b> ${T("mot","vastaan")} ${opp(R.best.m)}`:"–"}</td></tr><tr><td>${T("Största förlust","Suurin tappio")}</td><td style="text-align:right">${R.worst.d<0?`<b>${R.worst.f}–${R.worst.a}</b> ${T("mot","vastaan")} ${opp(R.worst.m)}`:"–"}</td></tr></tbody></table></div>`);
   const hd=head(`${esc(s.lag)} · ${T("Laget","Joukkue")}`,esc([s.serie,s.sasong].filter(Boolean).join(" · ")),filterLabel(),{logo:ownName(s)});
   const body=`<div class="teamwrap">${hd}<div class="teambody">${cards.join("")||`<div class="card empty">${T("Inga spelade matcher i filtret.","Ei pelattuja otteluita suodattimessa.")}</div>`}</div></div>`;
@@ -810,7 +870,7 @@ function viewPlayer(p){
   const kpi=(v,l)=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
   const back=`<button class="link" data-a="p-back">${ic("back")}${T("Tillbaka","Takaisin")}</button>`;
   const role=dual?T("Utespelare och målvakt","Kenttäpelaaja ja maalivahti"):gkR&&!sk?T("Målvakt","Maalivahti"):T("Utespelare","Kenttäpelaaja");
-  const hd=head(`#${esc(p.nr)} ${esc(p.name)}`,esc([s.lag,role,s.sasong].filter(Boolean).join(" · ")),fl,{logo:ownName(s),copy:false,acts:S.tab==="lista"});
+  const hd=head(`#${esc(p.nr)} ${esc(p.name)}`,esc([s.lag,role,s.sasong].filter(Boolean).join(" · ")),fl,{logo:ownName(s),copy:false});
   const cards=[],h2=(t,n)=>dual?`<h2>${t} <span class="mu">· ${n} ${n===1?T("match","ottelu"):T("matcher","ottelua")}</span></h2>`:"";
   if(dual)cards.push(`<div class="card"><div class="kpis">${kpi(tot.tgp,T("Matcher","Ottelut"))}${kpi(tot.gp,T("Utespelare","Kenttäp."))}${kpi(tot.gdr,T("Målvakt","Maalivahti"))}${kpi(tot.pts+tot.gpts,T("Poäng","Pisteet"))}</div></div>`);
   if(sk){
@@ -904,6 +964,8 @@ function viewMatches(){
   if(S.mform)return viewMatchForm();
   const m=S.mid&&matchOf(S.mid);if(m)return viewMatch(m);
   if(S.link)return linkCard();
+  const up=S.up!=null&&upcoming()[S.up];
+  if(up)return `<button class="link" data-a="up-back">${ic("back")}${T("Alla matcher","Kaikki ottelut")}</button>`+previewCard(up,false);
   const ms=sortedMatches();let mon="",list="";
   ms.forEach(m=>{const k=String(m.date||"").slice(0,7);if(k!==mon){if(list)list+="</div>";mon=k;list+=`<div class="mon">${esc(m.date?fmtMonth(m.date):T("Utan datum","Ei päivämäärää"))}</div><div class="list">`}list+=gameRow(m)});
   if(list)list+="</div>";
@@ -957,7 +1019,8 @@ function matchHeader(m,links){
   const per=sh&&sh.ps&&sh.ps.n?sh.ps.g.slice(0,sh.ps.n).map(v=>String(v).replace("-","–")).join(", "):"";
   const info=[sh&&sh.time,sh&&sh.rink,sh&&sh.spec?sh.spec+" "+T("åskådare","katsojaa"):""].filter(Boolean).join(" · ");
   const tn=(n,cls)=>`<div class="tn ${cls}">${logo(n,"l")}<span>${esc(n)}</span></div>`;
-  return `<div class="card mhead"><div class="mdate">${esc(cap1(fmtDate(m.date)))} · ${esc(MT()[mtype(m)][0])}</div>
+  const share=!S.shot&&m.sheet&&Array.isArray(m.sheet.ev)&&locked(m)?`<button class="iconbtn mshare" data-a="img" title="${T("Dela som bild","Jaa kuvana")}" aria-label="${T("Dela som bild","Jaa kuvana")}">${ic("share")}</button>`:"";
+  return `<div class="card mhead">${share}<div class="mdate">${esc(cap1(fmtDate(m.date)))} · ${esc(MT()[mtype(m)][0])}</div>
     <div class="mrow">${tn(x.h,"th")}<div class="msc">${hs==null?"–":hs}<span>–</span>${as==null?"–":as}</div>${tn(x.a,"ta")}</div>
     <div class="mstat">${esc(status)}${per?` <span class="mu">(${esc(per)})</span>`:""}</div>${info?`<div class="minfo">${esc(info)}</div>`:""}${links?`<div class="mlinks">${links}</div>`:""}</div>`;
 }
@@ -1001,7 +1064,7 @@ function sheetTimeline(m){
         right=`<span class="tsc">${e.sc[0]}–${e.sc[1]}</span>`;
         const x=e.key&&byKey.get(e.key);
         if(x&&x.ice.length)sub+=(sub?"<br>":"")+T("På isen: ","Jäällä: ")+esc(nrs(x.ice))+(x.pp?" ("+T("räknas inte i +/-","ei lasketa +/-:aan")+")":"");
-        if(x&&s.pm&&!x.so)btn=`<button class="btn small" data-a="ev-ice-edit" data-t="${mine?"g":"ga"}" data-id="${esc(x.id)}">${T("På isen","Jäällä")}</button>`;
+        if(x&&s.pm&&!x.so&&!S.shot)btn=`<button class="btn small" data-a="ev-ice-edit" data-t="${mine?"g":"ga"}" data-id="${esc(x.id)}">${T("På isen","Jäällä")}</button>`;
       }
     }else if(e.k==="u"){
       main=e.nr?who(e.nr,e.n):T("Lagstraff","Joukkuerangaistus");
@@ -1012,7 +1075,7 @@ function sheetTimeline(m){
       sub=e.x==="change"?`${who(e.nr,e.n)} ${T("in för","tilalle")} #${e.pnr}`:e.x==="out"?T("Extra utespelare","Lisähyökkääjä"):who(e.nr,e.n);
       right=`<span class="tag">${T("MV","MV")}</span>`;
     }
-    const v=ltvSec(m,e),play=v!=null?`<a class="ltv" href="${esc(ltvUrl(m,v))}" target="_blank" rel="noopener" title="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}" aria-label="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}">${ic("play")}</a>`:"";
+    const v=S.shot?null:ltvSec(m,e),play=v!=null?`<a class="ltv" href="${esc(ltvUrl(m,v))}" target="_blank" rel="noopener" title="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}" aria-label="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}">${ic("play")}</a>`:"";
     out+=`<div class="tl ${e.s}${mine?" own":""}${cls}"><div class="tt">${mmss(e.t)}</div>${logo(team,"s")}<div class="tb"><b>${main}</b>${sub?`<small>${sub}</small>`:""}${btn?`<div style="margin-top:6px">${btn}</div>`:""}</div><div class="tr">${right}${play}</div></div>`;
   });
   if(lastP)out+="</div>";
@@ -1021,6 +1084,16 @@ function sheetTimeline(m){
 function sheetStats(m){
   const sh=m.sheet,ps=sh.ps||{};
   let html="";
+  /* Matchen i siffror: totalerna (sista kolumnen i periodsiffrorna) som jämförelse */
+  if(ps.g&&ps.g.length>1){
+    const t=ps.g.length-1,g=pair(ps.g[t]),sv=pair((ps.sv||[])[t]),pim=pair((ps.pim||[])[t]),pp=pair((ps.pp||[])[t]);
+    const rows=[];
+    if(g&&sv){rows.push([T("Skott på mål","Laukaukset maalia kohti"),sv[1]+g[0],sv[0]+g[1]]);rows.push([T("Räddningar","Torjunnat"),sv[0],sv[1]]);
+      const pc=(a,b)=>a+b?Math.round(a/(a+b)*1000)/10:null;rows.push([T("Räddningsprocent","Torjuntaprosentti"),pc(sv[0],g[1]),pc(sv[1],g[0]),{f:v=>String(v).replace(".",",")+" %"}])}
+    if(pim)rows.push([T("Utvisningsminuter","Jäähyminuutit"),pim[0],pim[1],{low:true}]);
+    if(pp)rows.push([T("Mål i powerplay","Ylivoimamaalit"),pp[0],pp[1]]);
+    if(rows.length)html+=`<div class="card"><h2>${T("Matchen i siffror","Ottelu numeroina")}</h2>${cmpHead(sh.h,sh.a)}${cmpRows(rows)}</div>`;
+  }
   const tr=sd=>` class="${sd}${(sd==="h")===sh.home?" own":""}"`;
   if(ps.g&&ps.g.length>1){
     const n=Math.min(ps.n||ps.g.length-1,ps.g.length-1),idx=[...Array(n).keys(),ps.g.length-1];
@@ -1033,7 +1106,7 @@ function sheetStats(m){
   }
   if(sh.gk&&sh.gk.length)html+=`<div class="card"><h2>${T("Målvakter","Maalivahdit")}</h2><table class="pt"><thead><tr><th></th><th>${T("Rädd","Torj")}</th><th>${T("Insl","PM")}</th><th>%</th><th>Min</th></tr></thead><tbody>${sh.gk.map(q=>`<tr${tr(q.s)}><td>${logo(q.s==="h"?sh.h:sh.a,"s")}#${q.nr} ${esc(q.n)}${q.w?` <b class="win">${T("vinst","voitto")}</b>`:""}</td><td>${q.sv}</td><td>${q.ga}</td><td>${fmtPct(q.sv+q.ga?q.sv/(q.sv+q.ga):-1)}</td><td>${Math.round((q.sec||0)/60)}</td></tr>`).join("")}</tbody></table></div>`;
   if(sh.refs&&sh.refs.length)html+=`<div class="card"><h2>${T("Domare","Tuomarit")}</h2><table class="pt"><tbody>${sh.refs.map(r=>`<tr><td>${esc(r[1])}</td><td class="mu" style="text-align:right">${esc(refRole(r[0]))}</td></tr>`).join("")}</tbody></table></div>`;
-  return html||`<div class="card empty">${T("Ingen statistik i protokollet.","Pöytäkirjassa ei ole tilastoja.")}</div>`;
+  return (html||`<div class="card empty">${T("Ingen statistik i protokollet.","Pöytäkirjassa ei ole tilastoja.")}</div>`)+h2hCard(m.opp,m.id);
 }
 function sheetLineup(m){
   const s=cur(),st=computeStats([m]).filter(r=>m.players.includes(r.p.id));
@@ -1065,6 +1138,7 @@ function viewMatch(m){
     const tab=["ev","st","lu"].includes(S.mtab)?S.mtab:"ev";
     const tabs=`<div class="seg mtabs" style="grid-template-columns:repeat(3,1fr)">${[["ev",T("Händelser","Tapahtumat")],["st",T("Statistik","Tilastot")],["lu",T("Laget","Joukkue")]].map(([k,t])=>`<button data-a="mtab" data-v="${k}" aria-pressed="${tab===k}">${t}</button>`).join("")}</div>`;
     ltvCheck(m);
+    if(S.shot)return matchHeader(m,"")+(tab==="ev"?sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m));
     const body=tab==="ev"?evFilters(m)+sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m);
     const tv=m.ltv&&m.ltv.id,clips=tv&&tab==="ev"&&(m.sheet.ev||[]).some(e=>ltvSec(m,e)!=null);
     const tvNote=clips?`<p class="note">${T("▶ öppnar videon på Leijonat TV strax före händelsen. Kräver inloggning och prenumeration.","▶ avaa videon Leijonat TV:ssä hetkeä ennen tapahtumaa. Vaatii kirjautumisen ja tilauksen.")}</p>`:"";
@@ -1117,7 +1191,7 @@ function editor(m){
   if(!part.length)return `<div class="card"><p>${T("Välj först vilka spelare som var med i matchen.","Valitse ensin, ketkä pelasivat ottelussa.")}</p><p style="display:flex;gap:8px">${locked(m)?"":`<button class="btn primary" data-a="mf-edit">${T("Välj spelare","Valitse pelaajat")}</button>`}${cancel}</p></div>`;
   let inner,ok,title;
   if(e.iceOnly){
-    inner=iceBlock(m,part,e.t==="g"?"+":"−",e.t==="g"?e.pick.filter(Boolean):[]);ok=true;title=T("På isen","Jäällä");
+    inner=iceBlock(m,part,e.t==="g"?"+":"−",e.t==="g"?e.pick.filter(Boolean):[]);ok=true;title=e.t==="g"?T("Vårt mål · vem var på isen?","Oma maali · ketkä olivat jäällä?"):T("Insläppt mål · vem var på isen?","Päästetty maali · ketkä olivat jäällä?");
   }else if(e.t==="g"){
     const names=[T("Målskytt","Maalintekijä"),T("Assist 1","Syöttö 1"),T("Assist 2","Syöttö 2")];
     const slots=names.map((n,i)=>{const id=e.pick[i];return `<div class="slot ${e.slot===i?"active":""}" data-a="slot" data-i="${i}"><div><small>${n}${i?" ("+T("valfri","valinnainen")+")":""}</small><b>${id?esc(plabel(id)):T("Tryck på ett nummer nedan","Napauta numeroa alla")}</b></div>${id?`<button class="x" data-a="clear" data-i="${i}" aria-label="${T("Rensa","Tyhjennä")} ${n}">×</button>`:""}</div>`}).join("");
@@ -1184,12 +1258,6 @@ function importCard(){
 }
 function tpNewCard(){return `<div class="card"><h2>${T("Hämta från tulospalvelu","Hae tulospalvelusta")}</h2><p class="note" style="margin:0 0 10px">${T("Välj laget i tulospalvelu.leijonat.fi. Spelare och matcher hämtas automatiskt.","Valitse joukkue tulospalvelu.leijonat.fi-palvelusta. Pelaajat ja ottelut haetaan automaattisesti.")}</p><button class="btn primary wide" data-a="lk-new">${T("Välj lag i tulospalvelu","Valitse joukkue tulospalvelusta")}</button></div>`}
 function emptyState(){if(S.link)return linkCard();return tpNewCard()+seasonForm(true)+`<div class="card"><h2>${T("Säkerhetskopia","Varmuuskopio")}</h2>${importCard()}</div>`}
-function proxyCard(){
-  return `<details class="more"${op("adv",false)}><summary>${T("Avancerat","Lisäasetukset")}</summary><div class="card" style="margin-top:6px"><h2>${T("Anslutning","Yhteys")}</h2>
-    <div class="fields"><label class="wide">${T("Proxyadress (tom = standard)","Välityspalvelin (tyhjä = oletus)")}<input class="in" id="px" type="url" inputmode="url" placeholder="https://…workers.dev/" value="${esc(LS.get("proxy",""))}" autocomplete="off"></label></div>
-    <p style="display:flex;gap:8px;margin:12px 0 0"><button class="btn small" data-a="px-save">${T("Spara och testa","Tallenna ja testaa")}</button></p>
-    <p class="note">${T("Används nu","Käytössä nyt")}: ${esc(tpBase())}</p></div></details>`;
-}
 function tpDataCard(){
   const s=cur();if(!s)return "";
   const pm=`<label class="switch"><input type="checkbox" id="pm-toggle" ${s.pm?"checked":""}> ${T("Visa och registrera +/-","Näytä ja kirjaa +/-")}</label>
@@ -1208,12 +1276,12 @@ function viewData(){
   if(S.link)return linkCard();
   const when=D.last?new Date(D.last).toLocaleString(loc(),{dateStyle:"medium",timeStyle:"short"}):T("aldrig","ei koskaan");
   return `${tpDataCard()}<div class="card"><h2>${T("Säkerhetskopia","Varmuuskopio")}</h2>
-    <p style="margin:0 0 4px">${T("Senast sparad","Viimeksi tallennettu")}: <b>${esc(when)}</b>${D.changes?` · <span class="warn" style="font-size:inherit">${D.changes} ${T("osparade ändringar","tallentamatonta muutosta")}</span>`:""}</p>
+    <p style="margin:0 0 4px">${T("Senast sparad","Viimeksi tallennettu")}: <b>${esc(when)}</b>${unsaved()?` · <span class="warn" style="font-size:inherit">${D.changes} ${T("osparade ändringar","tallentamatonta muutosta")}</span>`:""}</p>
     <p class="note" style="margin:0 0 10px">${T("Det som hämtas från tulospalvelu kan alltid hämtas igen. Filen behövs för det ni lagt in själva.","Tulospalvelusta haetut tiedot voi aina hakea uudelleen. Tiedostoa tarvitaan itse kirjaamiinne tietoihin.")}</p>
     ${storageOK?"":`<p class="warn">${T("Den här webbläsaren kan inte spara data mellan besök. Spara en fil efter varje matchdag.","Tämä selain ei voi tallentaa tietoja käyntien välillä. Tallenna tiedosto jokaisen pelipäivän jälkeen.")}</p>`}
     <p style="display:grid;gap:8px;margin:0"><button class="btn primary" data-a="exp-share">${T("Dela fil (WhatsApp m.m.)","Jaa tiedosto (WhatsApp ym.)")}</button><button class="btn" data-a="exp-dl">${T("Spara som fil","Tallenna tiedostona")}</button>${importCard()}</p></div>
     ${S.csvText?`<div class="card"><h2>${T("Filens innehåll","Tiedoston sisältö")}</h2><p class="note" style="margin:0 0 8px">${T("Filen kunde inte sparas direkt. Kopiera texten och spara den som .csv.","Tiedostoa ei voitu tallentaa suoraan. Kopioi teksti ja tallenna se .csv-tiedostona.")}</p><textarea class="in" rows="8" readonly>${esc(S.csvText)}</textarea></div>`:""}
-    ${installCard()}${proxyCard()}`;
+    ${installCard()}`;
 }
 function sheetHtml(){
   const s=cur();
@@ -1227,11 +1295,12 @@ function sheetHtml(){
 function header(){
   const s=cur();let pill="";
   if(!storageOK)pill=`<button class="pill" data-a="tab" data-v="data">${T("Sparas inte","Ei tallennu")}</button>`;
-  else if((D.changes||0)>0)pill=`<button class="pill" data-a="tab" data-v="data" title="${T("Egna ändringar som inte sparats i en säkerhetskopia","Omia muutoksia, joita ei ole varmuuskopioitu")}">${D.changes} ${T("osparade","tallentamatta")}</button>`;
+  else if(unsaved())pill=`<button class="pill" data-a="tab" data-v="data" title="${T("Egna ändringar som inte sparats i en säkerhetskopia","Omia muutoksia, joita ei ole varmuuskopioitu")}">${D.changes} ${T("osparade","tallentamatta")}</button>`;
   const lang=`<div class="lang" role="group" aria-label="Språk / Kieli">${["sv","fi"].map(l=>`<button data-a="lang" data-v="${l}" aria-pressed="${LANG===l}">${l.toUpperCase()}</button>`).join("")}</div>`;
   const syncBtn=s&&s.tp?`<button class="iconbtn${S.sync?" spin":""}" data-a="tp-sync" ${S.sync?"disabled":""} title="${S.sync?esc(S.sync.msg):T("Hämta matcher","Hae ottelut")}" aria-label="${T("Hämta matcher","Hae ottelut")}">${ic("sync")}</button>`:"";
   const who=s?`${s.tp?logo(s.tp.abbr||s.lag):logo(s.lag)}<span>${esc(s.lag)}<small>${esc([s.serie,s.sasong].filter(Boolean).join(" · "))}</small></span><b class="car">▾</b>`:`<span>${T("Välj lag","Valitse joukkue")}</span><b class="car">▾</b>`;
-  return `<div class="top"><button class="seasonbtn" data-a="sheet" aria-label="${T("Byt lag eller säsong","Vaihda joukkue tai kausi")}">${who}</button><div class="topr">${pill}${syncBtn}${lang}</div></div>`;
+  const upd=S.upd?`<button class="updbar" data-a="reload">${ic("sync")}${T("Ny version av appen finns · Uppdatera","Sovelluksesta on uusi versio · Päivitä")}</button>`:"";
+  return upd+`<div class="top"><button class="seasonbtn" data-a="sheet" aria-label="${T("Byt lag eller säsong","Vaihda joukkue tai kausi")}">${who}</button><div class="topr">${pill}${syncBtn}${lang}</div></div>`;
 }
 function nav(){
   const TB=[["lista",T("Statistik","Tilastot"),"stats"],["matcher",T("Matcher","Ottelut"),"games"],["spel",T("Spelare","Pelaajat"),"people"],["data",T("Inställningar","Asetukset"),"gear"]];
@@ -1250,7 +1319,7 @@ function render(force){
   else if(S.tab==="lista")body=viewLista();else if(S.tab==="matcher")body=viewMatches();else if(S.tab==="data")body=viewData();else body=viewPlayers();
   const shot=S.shot&&S.tab==="lista";
   document.body.classList.toggle("shot",shot);
-  $("#app").innerHTML=(shot?"":header())+body+(shot?"":nav())+(S.sheet&&!shot?sheetHtml():"")+(S.toast&&!shot?`<div class="toast" role="status"><span>${esc(S.toast.text)}</span>${S.toast.undo?`<button data-a="undo">${T("Ångra","Kumoa")}</button>`:""}</div>`:"");
+  $("#app").innerHTML=(shot?"":header())+body+(shot?"":nav())+(S.sheet&&!shot?sheetHtml():"")+(S.img&&!shot?imgSheet():"")+(S.toast&&!shot?`<div class="toast" role="status"><span>${esc(S.toast.text)}</span>${S.toast.undo?`<button data-a="undo">${T("Ångra","Kumoa")}</button>`:""}</div>`:"");
   window.scrollTo(0,y);
 }
 function toast(text,undo){S.toast={text,undo:undo||null};clearTimeout(toastTimer);toastTimer=setTimeout(()=>{S.toast=null;render()},7000)}
@@ -1421,6 +1490,7 @@ const tpFp=g=>[g.GameStatus,g.HomeGoals,g.AwayGoals,g.FinishedType].join("-");
 /* Version till Workerns cache: nya matcher och kontroller får ny version varje timme, äldre matcher
    behåller samma version så länge resultatet inte ändras (då kan cachen delas av alla användare). */
 const tpVer=(g,fresh)=>tpFp(g)+(fresh?"-"+new Date().toISOString().slice(0,13).replace(/\D/g,""):"");
+/* lp_proxy: bara för utveckling (sätts i webbläsarens konsol), inget val i appen */
 function tpBase(){
   const p=String(LS.get("proxy","")||TP_DEFAULT_PROXY).trim();
   if(p)return p.replace(/\/*$/,"/");
@@ -1432,7 +1502,7 @@ async function tp(path,params){
   try{r=await fetch(tpBase()+path+"?"+new URLSearchParams(params),{headers:{accept:"application/json"}})}
   catch(e){throw new Error(T("Kunde inte nå tulospalvelu. Kontrollera nätet.","Tulospalveluun ei saatu yhteyttä. Tarkista verkkoyhteys."))}
   if(!r.ok){const er=new Error(r.status===429?T("Tulospalvelu säger att det kommit för många anrop. Vänta en stund och försök igen.","Tulospalvelu ilmoittaa liian monesta kyselystä. Odota hetki ja yritä uudelleen."):T("Tulospalvelu svarade med fel ","Tulospalvelu vastasi virheellä ")+r.status+".");er.status=r.status;throw er}
-  try{return await r.json()}catch(e){throw new Error(T("Svaret var inte data från tulospalvelu. Kontrollera proxyadressen under Data.","Vastaus ei ollut tulospalvelun dataa. Tarkista välityspalvelimen osoite kohdassa Tiedot."))}
+  try{return await r.json()}catch(e){throw new Error(T("Tulospalvelu svarade inte som väntat. Försök igen om en stund.","Tulospalvelu ei vastannut odotetusti. Yritä hetken päästä uudelleen."))}
 }
 /* ---------- Leijonat TV ----------
    Sändningar och händelser från Leijonat TV (plattformen LiveArena). Odokumenterat men öppet API utan
@@ -1700,6 +1770,8 @@ async function tpSync(full,auto){
     const all=(Array.isArray(data)?data:[]).flatMap(l=>l.Games||[]);
     const games=all.filter(g=>g.HomeTeam===tid||g.AwayTeam===tid);
     /* Lagloggor per lagnamn (sökväg hos förbundets bildtjänst) */
+    /* Seriens alla spelade matcher i kort form: motståndarnas form i förhandskortet */
+    s.tpAll=all.filter(g=>g.GameStatus===2&&!g.DeniedResults).map(g=>({d:normDate(g.GameDate),h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,hg:Number(g.HomeGoals)||0,ag:Number(g.AwayGoals)||0}));
     s.tpImg={...(s.tpImg||{})};all.forEach(g=>{if(g.HomeImg)s.tpImg[g.HomeTeamAbbrv]=g.HomeImg;if(g.AwayImg)s.tpImg[g.AwayTeamAbbrv]=g.AwayImg});
     if(sub&&typeof sub==="object"){
       s.tp.flags={stats:!!sub.playerStatistics,standings:!!sub.showStandings,winPoints:Number(sub.winPoints)||2};
@@ -1751,7 +1823,7 @@ async function tpSync(full,auto){
       if(isNew)nNew++;else nChk++;
     }
     s.tpAt=new Date().toISOString();
-    if(pm&&!s.pm)s.pm=true;
+    if(pm){s.pm=true;s.pmOff=true}
     const parts=nNew?[T(nNew+" nya matcher",nNew+" uutta ottelua")]:nSched||nRes?[]:[T("Inga nya matcher","Ei uusia otteluita")];
     if(nChk)parts.push(T(nChk+" kontrollerade",nChk+" tarkistettu"));
     if(nSched)parts.push(T(nSched+" matcher från schemat",nSched+" ottelua otteluohjelmasta"));
@@ -1775,7 +1847,7 @@ const TP_AUTO_MS=30*60e3;
 function autoSync(){
   const s=cur();
   if(!s||!s.tp||S.sync||S.link||(typeof navigator!=="undefined"&&navigator.onLine===false))return;
-  if(!s.tpAt||Date.now()-Date.parse(s.tpAt)>TP_AUTO_MS)tpSync(false,true);
+  if(!s.tpAt||!s.tpAll||Date.now()-Date.parse(s.tpAt)>TP_AUTO_MS)tpSync(false,true);
 }
 function resolveConflict(i,choice){
   const c=S.conflicts[i],s=cur();if(!c||c.sid!==s.id)return;
@@ -1791,7 +1863,7 @@ function resolveConflict(i,choice){
   S.conflicts.splice(i,1);
   /* Andra krockar med en match som nu är borta: ta in tulospalvelus match direkt */
   S.conflicts=S.conflicts.filter(o=>{if(o.sid!==s.id||s.matches.some(x=>x.id===o.mid&&!x.gid))return true;take(o);return false});
-  toast(T("Sparat.","Tallennettu."));changed();
+  toast(T("Sparat.","Tallennettu."));changed(false);
 }
 
 /* Förklaring när förbundet döljer resultat eller protokoll för serien */
@@ -1813,12 +1885,76 @@ function tpCard(){
 const upcoming=()=>{const s=cur(),now=today();return (s.tpNext||[]).filter(g=>g.date>=now)};
 function scheduleCard(){
   const list=upcoming();if(!list.length)return "";
-  const s=cur(),show=S.allUp?list:list.slice(0,3),us=ownName(s);
-  const row=(g,i)=>{const d=fmtDay(g.date),h=g.h||(g.home?us:g.opp),a=g.a||(g.home?g.opp:us);
+  const s=cur(),rest=list.slice(1),show=S.allUp?rest:rest.slice(0,3),us=ownName(s);
+  const row=(g,j)=>{const i=j+1,d=fmtDay(g.date),h=g.h||(g.home?us:g.opp),a=g.a||(g.home?g.opp:us);
     const side=(n,our,cls)=>`<div class="t ${cls}${our?" us":""}">${logo(n)}<span>${esc(n)}</span></div>`;
-    return `<div class="gm up"><div class="gd"><b>${esc(d.d)}</b>${esc(d.w)}</div>${side(h,g.home,"h")}<div class="sc"><b class="tm">${esc(g.time||"–")}</b>${g.rink?`<small>${esc(g.rink)}</small>`:""}</div>${side(a,!g.home,"a")}<button class="cal" data-a="ics-one" data-i="${i}" title="${T("Lägg till i kalendern","Lisää kalenteriin")}" aria-label="${T("Lägg till i kalendern","Lisää kalenteriin")}">${ic("cal")}</button></div>`};
-  return `<div class="sechead"><h3>${T("Kommande matcher","Tulevat ottelut")}</h3><button class="btn small" data-a="ics-all">${ic("cal")}${T("Hela schemat","Koko ohjelma")}</button></div>
-    <div class="list">${show.map(row).join("")}${list.length>3?`<button class="li" data-a="up-all" style="justify-content:center;color:var(--accent);font-weight:600;min-height:44px">${S.allUp?T("Visa färre","Näytä vähemmän"):T(`Visa alla ${list.length}`,`Näytä kaikki ${list.length}`)}</button>`:""}</div>`;
+    return `<div class="gm up tap" data-a="up-open" data-i="${i}"><div class="gd"><b>${esc(d.d)}</b>${esc(d.w)}</div>${side(h,g.home,"h")}<div class="sc"><b class="tm">${esc(g.time||"–")}</b>${g.rink?`<small>${esc(g.rink)}</small>`:""}</div>${side(a,!g.home,"a")}<button class="cal" data-a="ics-one" data-i="${i}" title="${T("Lägg till i kalendern","Lisää kalenteriin")}" aria-label="${T("Lägg till i kalendern","Lisää kalenteriin")}">${ic("cal")}</button></div>`};
+  return previewCard(list[0],true)+(rest.length?`<div class="sechead"><h3>${T("Kommande matcher","Tulevat ottelut")}</h3><button class="btn small" data-a="ics-all">${ic("cal")}${T("Hela schemat","Koko ohjelma")}</button></div>
+    <div class="list">${show.map(row).join("")}${rest.length>3?`<button class="li" data-a="up-all" style="justify-content:center;color:var(--accent);font-weight:600;min-height:44px">${S.allUp?T("Visa färre","Näytä vähemmän"):T(`Visa alla ${rest.length}`,`Näytä kaikki ${rest.length}`)}</button>`:""}</div>`:"");
+}
+/* ---------- jämförelser, form och inbördes möten ---------- */
+/* Jämförelserad i liiga-stil: hemmavärde | rubrik | bortavärde, med staplar som växer ut från mitten.
+   o.low = lägre är bättre, o.f = formatering, o.bar=false = ingen stapel, o.html = värdena är färdig html. */
+function cmpRows(rows){
+  return `<div class="cmp">${rows.filter(Boolean).map(([label,h,a,o])=>{o=o||{};
+    const hv=Number(h),av=Number(a),num=!o.html&&h!=null&&a!=null&&isFinite(hv)&&isFinite(av);
+    const best=!num||hv===av?"hv av":(o.low?hv<av:hv>av)?"hv":"av",mx=num?Math.max(hv,av):0;
+    const fmt=v=>o.html?v:v==null?"–":esc(o.f?o.f(v):v);
+    const bar=num&&o.bar!==false&&mx>0?`<div class="cb"><span><i class="h${best.includes("hv")?"":" lo"}" style="width:${Math.round(hv/mx*100)}%"></i></span><span><i class="a${best.includes("av")?"":" lo"}" style="width:${Math.round(av/mx*100)}%"></i></span></div>`:"";
+    return `<div class="ci"><div class="cr"><b class="cv${!num||best.includes("hv")?" best":""}">${fmt(h)}</b><span class="cl">${label}</span><b class="cv a${!num||best.includes("av")?" best":""}">${fmt(a)}</b></div>${bar}</div>`}).join("")}</div>`;
+}
+const cmpHead=(h,a)=>`<div class="cmph"><span>${logo(h,"s")}${esc(h)}</span><span>${esc(a)}${logo(a,"s")}</span></div>`;
+const RES_L=()=>({W:T("V","V"),T:T("O","T"),L:T("F","H")});
+/* Lagets senaste 5 resultat ur seriens alla matcher (s.tpAll), nyast sist */
+function teamForm(t){
+  const s=cur(),all=s.tpAll||[];
+  let list=all.filter(g=>g.h===t||g.a===t).map(g=>{const home=g.h===t,f=home?g.hg:g.ag,a=home?g.ag:g.hg;return {d:g.d,vs:home?g.a:g.h,f,a,r:f>a?"W":f<a?"L":"T"}});
+  /* Eget lag utan seriens matcher (manuellt lag): seriematcher med resultat ur appen */
+  if(!list.length&&t===ownName(s))list=s.matches.filter(m=>mtype(m)==="serie"&&score(m)).map(m=>{const [f,a]=score(m);return {d:m.date||"",vs:m.opp,f,a,r:f>a?"W":f<a?"L":"T"}});
+  return list.sort((x,y)=>String(x.d).localeCompare(String(y.d))).slice(-5);
+}
+const formHtml=list=>list.length?`<span class="frm">${list.map(x=>`<i class="res ${x.r}" title="${esc(x.f+"–"+x.a+" "+(x.vs||""))}">${RES_L()[x.r]}</i>`).join("")}</span>`:"–";
+const tableRow=t=>{const tb=cur().tpTable;return tb&&tb.rows?tb.rows.find(r=>r.name===t)||null:null};
+/* Lagets matcher mot en motståndare (alla matchtyper, med resultat) och facit V–O–F */
+function meetings(opp){
+  const k=String(opp||"").trim().toLowerCase();
+  const ms=k?sortedMatches().filter(m=>String(m.opp||"").trim().toLowerCase()===k&&score(m)):[];
+  const R={w:0,t:0,l:0,gf:0,ga:0};ms.forEach(m=>{const [f,a]=score(m);R[f>a?"w":f<a?"l":"t"]++;R.gf+=f;R.ga+=a});
+  return {ms,R};
+}
+function h2hCard(opp,curId,max){
+  const {ms,R}=meetings(opp);
+  const other=ms.filter(m=>m.id!==curId);
+  if(!other.length)return "";
+  return `<div class="card"><h2>${T("Mot","Vastaan")} ${esc(opp)} ${T("den här säsongen","tällä kaudella")}</h2>
+    <p class="h2hsum"><b>${R.w}–${R.t}–${R.l}</b> <span class="mu">${T("V–O–F","V–T–H")}</span> · <b>${R.gf}–${R.ga}</b> <span class="mu">${T("mål","maalit")}</span></p>
+    <div class="list flat">${other.slice(0,max||5).map(gameRow).join("")}</div>${other.length>(max||5)?`<p class="note" style="margin:8px 0 0">${T(`+ ${other.length-(max||5)} tidigare möten under Matcher`,`+ ${other.length-(max||5)} aiempaa ottelua kohdassa Ottelut`)}</p>`:""}</div>`;
+}
+/* Nästa match / matchdag: lag, tid, plats, tabell, form och tidigare möten. Samma kort öppnas från spelschemat. */
+function dayDiff(d){const a=Date.parse(d+"T12:00:00"),b=Date.parse(today()+"T12:00:00");return Math.round((a-b)/864e5)}
+function previewCard(g,featured){
+  const s=cur(),us=ownName(s),h=g.h||(g.home?us:g.opp),a=g.a||(g.home?g.opp:us),n=dayDiff(g.date);
+  const tag=n===0?T("Matchdag","Ottelupäivä"):featured?T("Nästa match","Seuraava ottelu"):T("Kommande match","Tuleva ottelu");
+  const until=n>1?T(`om ${n} dagar`,`${n} päivän päästä`):"";
+  const tn=(t,cls)=>`<div class="tn ${cls}">${logo(t,"l")}<span>${esc(t)}</span></div>`;
+  const rh=tableRow(h),ra=tableRow(a),fh=teamForm(h),fa=teamForm(a);
+  const pg=(r,k)=>r&&r.gp?Math.round(r[k]/r.gp*10)/10:null,dec={f:v=>String(v).replace(".",",")};
+  const rows=[];
+  if(rh&&ra){
+    rows.push([T("Placering","Sijoitus"),rh.rank,ra.rank,{low:true,bar:false,f:v=>v+"."}]);
+    rows.push([T("Poäng","Pisteet"),rh.pts,ra.pts]);
+    if(rh.gp&&ra.gp)rows.push([T("Mål per match","Maaleja / ottelu"),pg(rh,"gf"),pg(ra,"gf"),dec],[T("Insläppta per match","Päästettyjä / ottelu"),pg(rh,"ga"),pg(ra,"ga"),{...dec,low:true}]);
+  }
+  if(fh.length||fa.length)rows.push([T("Form","Vire"),formHtml(fh),formHtml(fa),{html:true}]);
+  const cmp=rows.length?`<div class="ngcmp">${cmpRows(rows)}</div>`:"";
+  const i=upcoming().indexOf(g);
+  return `<div class="card nextg${n===0?" today":""}">
+    <div class="nghead"><span class="ngtag">${tag}</span>${until?`<span class="mu">${until}</span>`:""}</div>
+    <div class="mrow">${tn(h,"th")}<div class="ngt">${g.time?`<b>${esc(g.time)}</b><small>${esc(n===0?T("I dag","Tänään"):n===1?T("I morgon","Huomenna"):cap1(fmtDate(g.date,true)))}</small>`:`<b>${esc(fmtDay(g.date).d)}</b><small>${esc(fmtDay(g.date).w)} · ${T("tid ej klar","aika auki")}</small>`}</div>${tn(a,"ta")}</div>
+    ${g.rink?`<div class="minfo">${esc(g.rink)}</div>`:""}
+    ${cmp}
+    ${i>-1?`<p class="ngacts"><button class="btn small" data-a="ics-one" data-i="${i}">${ic("cal")}${T("Lägg i kalendern","Lisää kalenteriin")}</button></p>`:""}
+  </div>${h2hCard(g.opp||(g.home?a:h),null,3)}`;
 }
 const ICS_TZ=["BEGIN:VTIMEZONE","TZID:Europe/Helsinki","BEGIN:STANDARD","DTSTART:19701025T040000","TZOFFSETFROM:+0300","TZOFFSETTO:+0200","TZNAME:EET","RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU","END:STANDARD","BEGIN:DAYLIGHT","DTSTART:19700329T030000","TZOFFSETFROM:+0200","TZOFFSETTO:+0300","TZNAME:EEST","RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU","END:DAYLIGHT","END:VTIMEZONE"];
 function icsText(list){
@@ -1923,7 +2059,7 @@ function saveEvent(){
   const e=S.ev,s=cur(),m=matchOf(S.mid);if(!e||!m)return;
   if(e.iceOnly){
     const x=(e.t==="g"?s.goals:s.ga).find(y=>y.id===e.id);if(!x)return;
-    x.ice=e.t==="g"?uniq([x.scorer,x.a1,x.a2,...e.ice]):uniq(e.ice);
+    x.ice=e.t==="g"?uniq([x.scorer,x.a1,x.a2,...e.ice]):uniq(e.ice);x.mi=1;
     S.ev=null;toast(T("Sparat.","Tallennettu."));changed();return;
   }
   if(locked(m))return;
@@ -2005,6 +2141,141 @@ if(typeof window!=="undefined"&&window.addEventListener){
   window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvt=e;render()});
   window.addEventListener("appinstalled",()=>{installEvt=null;toast(T("Appen är installerad.","Sovellus on asennettu."));render(true)});
 }
+/* ---------- dela som bild ----------
+   Vyn ritas i skärmbildsläget i en dold ruta (bredd 420 px) och målas sedan på en canvas: bakgrunder,
+   kanter, text tecken för tecken på exakt de platser webbläsaren lagt dem, ikoner och diagram (SVG) och
+   lagloggor om bildservern tillåter det (annars syns initialerna). Inga externa bibliotek. Bilden delas
+   med telefonens delningsmeny (WhatsApp m.m.), kan kopieras eller sparas. */
+const SNAP_W=420;
+function snapHtml(){
+  const was=S.shot;S.shot=true;
+  try{
+    let body;
+    if(S.fp&&(S.tab==="lista"||S.tab==="spel")&&scoutInfo(S.fp))body=viewScout(scoutInfo(S.fp));
+    else if(S.pid&&(S.tab==="lista"||S.tab==="spel")&&pById(S.pid))body=viewPlayer(pById(S.pid));
+    else if(S.tab==="matcher"&&S.mid&&matchOf(S.mid))body=viewMatch(matchOf(S.mid));
+    else body=viewLista();
+    return body.replace(/<div class="hint">[\s\S]*?<\/div>/,"");
+  }finally{S.shot=was}
+}
+const rgbaOk=c=>c&&c!=="transparent"&&!/rgba\([^)]*,\s*0\)$/.test(c);
+function rrect(x,X,Y,W,H,r){
+  r=r.map(v=>Math.max(0,Math.min(v,W/2,H/2)));
+  x.beginPath();x.moveTo(X+r[0],Y);x.lineTo(X+W-r[1],Y);x.quadraticCurveTo(X+W,Y,X+W,Y+r[1]);x.lineTo(X+W,Y+H-r[2]);x.quadraticCurveTo(X+W,Y+H,X+W-r[2],Y+H);
+  x.lineTo(X+r[3],Y+H);x.quadraticCurveTo(X,Y+H,X,Y+H-r[3]);x.lineTo(X,Y+r[0]);x.quadraticCurveTo(X,Y,X+r[0],Y);x.closePath();
+}
+function loadImg(src,cors){return new Promise(res=>{const i=new Image();if(cors)i.crossOrigin="anonymous";const t=setTimeout(()=>res(null),2500);i.onload=()=>{clearTimeout(t);res(i)};i.onerror=()=>{clearTimeout(t);res(null)};i.src=src})}
+const SVG_PROPS=["fill","stroke","stroke-width","stroke-dasharray","stroke-linecap","stroke-linejoin","opacity","fill-opacity","stroke-opacity","font-size","font-weight","font-family","text-anchor","dominant-baseline"];
+function svgSrc(el){
+  const c=el.cloneNode(true),src=[el,...el.querySelectorAll("*")],dst=[c,...c.querySelectorAll("*")];
+  src.forEach((n,i)=>{const cs=getComputedStyle(n);dst[i].setAttribute("style",SVG_PROPS.map(p=>p+":"+cs.getPropertyValue(p)).join(";")+";color:"+cs.color)});
+  const r=el.getBoundingClientRect();c.setAttribute("width",r.width);c.setAttribute("height",r.height);c.setAttribute("xmlns","http://www.w3.org/2000/svg");
+  return "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(c));
+}
+async function snapCanvas(root,scale,noSvg){
+  if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+  const R=root.getBoundingClientRect(),W=Math.ceil(R.width),H=Math.ceil(R.height);
+  const cv=document.createElement("canvas");cv.width=W*scale;cv.height=H*scale;
+  const x=cv.getContext("2d");x.scale(scale,scale);x.translate(-R.left,-R.top);
+  x.fillStyle=getComputedStyle(document.body).backgroundColor||"#fff";x.fillRect(R.left,R.top,W,H);
+  /* bilder och SVG laddas först (asynkront), sedan ritas allt i ordning */
+  const imgs=new Map();
+  await Promise.all([...root.querySelectorAll("img")].map(async el=>imgs.set(el,await loadImg(el.currentSrc||el.src,true))));
+  if(!noSvg)await Promise.all([...root.querySelectorAll("svg")].filter(el=>!el.parentElement.closest("svg")).map(async el=>imgs.set(el,await loadImg(svgSrc(el)))));
+  const asc=new Map(),rg=document.createRange();
+  const text=(node,cs)=>{
+    const t=node.textContent;if(!t.trim())return;
+    const font=`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;x.font=font;x.fillStyle=cs.color;x.textBaseline="alphabetic";
+    if(!asc.has(font)){const m=x.measureText("Hg");const fs=parseFloat(cs.fontSize);asc.set(font,[m.fontBoundingBoxAscent||fs*.8,m.fontBoundingBoxDescent||fs*.2])}
+    const [a,d]=asc.get(font),up=cs.textTransform==="uppercase";
+    for(let i=0;i<t.length;i++){
+      const cp=t.codePointAt(i),len=cp>0xffff?2:1,ch=t.substr(i,len);
+      if(/\s/.test(ch)){continue}
+      rg.setStart(node,i);rg.setEnd(node,i+len);const b=rg.getClientRects()[0];
+      if(b&&b.width>0)x.fillText(up?ch.toUpperCase():ch,b.left,b.top+(b.height-(a+d))/2+a);
+      i+=len-1;
+    }
+  };
+  const walk=(el,alpha)=>{
+    const cs=getComputedStyle(el);
+    if(cs.display==="none"||cs.visibility==="hidden")return;
+    alpha*=parseFloat(cs.opacity)||(cs.opacity==="0"?0:1);if(!alpha)return;
+    const tag=el.tagName.toLowerCase();
+    if((tag==="img"||tag==="svg")&&!imgs.get(el))return;   /* bild som inte laddats: initialerna under syns */
+    const r=el.getBoundingClientRect();x.globalAlpha=alpha;
+    const rad=["borderTopLeftRadius","borderTopRightRadius","borderBottomRightRadius","borderBottomLeftRadius"].map(k=>{const v=cs[k];return v.endsWith("%")?parseFloat(v)/100*Math.min(r.width,r.height):parseFloat(v)||0});
+    if(rgbaOk(cs.backgroundColor)){x.fillStyle=cs.backgroundColor;rrect(x,r.left,r.top,r.width,r.height,rad);x.fill()}
+    const sides=[["Top",r.left,r.top,r.width,0],["Right",r.right,r.top,0,r.height],["Bottom",r.left,r.bottom,r.width,0],["Left",r.left,r.top,0,r.height]];
+    const bw=sides.map(([k])=>parseFloat(cs["border"+k+"Width"])||0),same=bw.every(v=>v===bw[0])&&["Right","Bottom","Left"].every(k=>cs["border"+k+"Color"]===cs.borderTopColor);
+    if(same&&bw[0]>0&&rgbaOk(cs.borderTopColor)&&cs.borderTopStyle!=="none"){x.strokeStyle=cs.borderTopColor;x.lineWidth=bw[0];x.setLineDash([]);rrect(x,r.left+bw[0]/2,r.top+bw[0]/2,r.width-bw[0],r.height-bw[0],rad);x.stroke()}
+    else sides.forEach(([k,X,Y,w,h],i)=>{const c=cs["border"+k+"Color"],st=cs["border"+k+"Style"];if(!bw[i]||!rgbaOk(c)||st==="none")return;
+      x.strokeStyle=c;x.lineWidth=bw[i];x.setLineDash(st==="dashed"?[4,3]:st==="dotted"?[1,2]:[]);const o=(k==="Top"||k==="Left"?1:-1)*bw[i]/2;
+      x.beginPath();if(h===0){x.moveTo(X,Y+o);x.lineTo(X+w,Y+o)}else{x.moveTo(X+o,Y);x.lineTo(X+o,Y+h)}x.stroke()});
+    x.setLineDash([]);
+    if(tag==="svg"||tag==="img"){const im=imgs.get(el);if(im){
+      if(tag==="img"){const s=Math.min(r.width/im.naturalWidth,r.height/im.naturalHeight),w=im.naturalWidth*s,h=im.naturalHeight*s;x.save();rrect(x,r.left,r.top,r.width,r.height,rad);x.clip();x.fillStyle="#fff";x.fillRect(r.left,r.top,r.width,r.height);x.drawImage(im,r.left+(r.width-w)/2,r.top+(r.height-h)/2,w,h);x.restore()}
+      else x.drawImage(im,r.left,r.top,r.width,r.height)}return}
+    const clip=cs.overflow!=="visible"||cs.overflowX!=="visible";
+    if(clip){x.save();rrect(x,r.left,r.top,r.width,r.height,rad);x.clip()}
+    el.childNodes.forEach(n=>{if(n.nodeType===1)walk(n,alpha);else if(n.nodeType===3){x.globalAlpha=alpha;text(n,cs)}});
+    if(clip)x.restore();
+  };
+  walk(root,1);
+  return cv;
+}
+async function shareImage(){
+  if(S.img&&S.img.busy)return;
+  S.img={busy:true};render(true);
+  const box=document.createElement("div");
+  box.className="app capbox";box.style.cssText=`position:absolute;left:-10000px;top:0;width:${SNAP_W}px;padding:12px;box-sizing:border-box;background:var(--paper)`;
+  const s=cur(),stamp=new Date().toLocaleDateString(loc(),{day:"numeric",month:"numeric",year:"numeric"});
+  box.innerHTML=snapHtml()+`<div class="capfoot">${T("Lagets poängliga","Joukkueen pistepörssi")} · ${esc(s?s.lag:"")} · ${esc(stamp)}</div>`;
+  document.body.appendChild(box);
+  try{
+    let cv;
+    try{cv=await snapCanvas(box,2);await new Promise((ok,no)=>{try{cv.toBlob(b=>b?ok(b):no(),"image/png")}catch(e){no(e)}})}
+    catch(e){cv=await snapCanvas(box,2,true)}   /* utan SVG om webbläsaren vägrar (äldre Safari) */
+    const blob=await new Promise(ok=>cv.toBlob(ok,"image/png"));
+    const name=`${(s&&s.lag||"lista").replace(/[^\wåäöÅÄÖ-]+/g,"_")}_${today()}.png`;
+    S.img={url:URL.createObjectURL(blob),file:new File([blob],name,{type:"image/png"}),blob,name};
+  }catch(e){S.img=null;toast(T("Bilden kunde inte skapas. Ta en vanlig skärmbild i stället.","Kuvaa ei voitu luoda. Ota tavallinen kuvakaappaus."))}
+  finally{box.remove()}
+  render(true);
+}
+function imgSheet(){
+  const im=S.img;if(!im)return "";
+  if(im.busy)return `<div class="scrim"><div class="sheet imgsheet"><p class="empty">${T("Skapar bilden…","Luodaan kuvaa…")}</p></div></div>`;
+  const canShare=typeof navigator!=="undefined"&&navigator.canShare&&navigator.canShare({files:[im.file]});
+  const canCopy=typeof ClipboardItem!=="undefined"&&navigator.clipboard&&navigator.clipboard.write;
+  return `<div class="scrim" data-a="img-close"><div class="sheet imgsheet" data-a="stay"><h2 class="st">${T("Dela som bild","Jaa kuvana")}</h2>
+    <div class="imgprev"><img src="${im.url}" alt=""></div>
+    <div class="imgacts">${canShare?`<button class="btn primary wide" data-a="img-share">${T("Dela (WhatsApp m.m.)","Jaa (WhatsApp ym.)")}</button>`:""}
+    ${canCopy?`<button class="btn wide" data-a="img-copy">${ic("copy")}${T("Kopiera bilden","Kopioi kuva")}</button>`:""}
+    <a class="btn wide" href="${im.url}" download="${esc(im.name)}">${T("Spara bilden","Tallenna kuva")}</a>
+    <button class="btn wide" data-a="img-close">${T("Stäng","Sulje")}</button></div></div></div>`;
+}
+/* ---------- uppdatering av appen ----------
+   build.py skriver versionen (hash av koden) i APP_V och i version.json. Appen frågar efter version.json
+   när den startar, när den kommer tillbaka i förgrunden och var 30:e minut. Finns en ny version laddas
+   sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
+   gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
+   laddar om i en slinga. */
+const APP_V="a9a92fcbe5dd";
+let updAt=0;
+const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
+async function checkUpdate(){
+  if(APP_V.startsWith("__")||!/^https?:$/.test(location.protocol)||(typeof navigator!=="undefined"&&navigator.onLine===false))return;
+  if(Date.now()-updAt<60e3)return;updAt=Date.now();
+  try{
+    const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;
+    const v=(await r.json()).v;if(!v||v===APP_V)return;
+    if("serviceWorker" in navigator)navigator.serviceWorker.getRegistration().then(g=>g&&g.update()).catch(()=>{});
+    const tried=LS.get("upd","");
+    if(!formOpen()&&tried!==v+"|"+APP_V){LS.set("upd",v+"|"+APP_V);location.reload();return}
+    if(!S.upd){S.upd=v;render()}
+  }catch(e){}
+}
+function updLoop(){checkUpdate();setTimeout(updLoop,30*60e3)}
 if(typeof navigator!=="undefined"&&"serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register("sw.js").catch(()=>{});
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
@@ -2419,10 +2690,12 @@ document.addEventListener("click",ev=>{
   switch(a){
     case"lang":LANG=d.v;LS.set("lang",LANG);render(true);break;
     case"up-all":S.allUp=!S.allUp;render(true);break;
+    case"up-open":go(()=>{S.up=Number(d.i)});break;
+    case"up-back":go(()=>{S.up=null});break;
     case"ics-one":{const g=upcoming()[Number(d.i)];if(g)icsExport([g],`${(s.lag||"match").replace(/\W+/g,"_")}_${g.date}.ics`);break}
     case"ics-all":icsExport(upcoming(),`${(s.lag||"lag").replace(/\W+/g,"_")}_spelschema.ics`);break;
     case"install":if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render(true)})}break;
-    case"tab":go(()=>{S.pid=null;S.mfrom=null;S.fp=null;S.fpFrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.edit=null;S.csvText=null;S.sheet=false});break;
+    case"tab":go(()=>{S.pid=null;S.mfrom=null;S.fp=null;S.fpFrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.up=null;S.edit=null;S.csvText=null;S.sheet=false});break;
     case"stat":S.stat=d.v;LS.set("stat",S.stat);render(true);break;
     case"view":S.view=d.v;LS.set("view",S.view);render(true);break;
     case"p-open":if(S.shot||S.edit)break;go(()=>{S.pid=d.id});break;
@@ -2442,7 +2715,7 @@ document.addEventListener("click",ev=>{
     case"copy":copyText();break;
     /* matcher */
     case"m-new":go(()=>{S.mform={id:null,date:today(),opp:"",type:"tr",sel:[],gk:[],rf:"",ra:""}});break;
-    case"m-open":go(()=>{S.mfrom=null;setMid(d.id);S.ev=null;S.mtab="ev";S.mflt={k:"",p:""}});break;
+    case"m-open":go(()=>{S.up=null;S.mfrom=null;setMid(d.id);S.ev=null;S.mtab="ev";S.mflt={k:"",p:""}});break;
     case"mflt-k":S.mflt={...(S.mflt||{}),k:d.v};render(true);break;
     case"mtab":S.mtab=d.v;S.ev=null;render(true);break;
     case"m-back":{const f=S.mfrom;S.mfrom=null;
@@ -2455,7 +2728,7 @@ document.addEventListener("click",ev=>{
       setMid(null);S.ev=null;toast(m.gid?T("Matchen är borttagen och hämtas inte igen.","Ottelu on poistettu, eikä sitä haeta uudelleen."):T("Matchen är borttagen.","Ottelu on poistettu."));changed();window.scrollTo(0,0);break}
     case"m-detach":{const m=matchOf(S.mid);if(!m||!m.gid||!confirmTwice("d:"+m.id))break;
       s.tpSkip.push(m.gid);m.xgid=m.gid;delete m.gid;delete m.nores;S.ev=null;
-      toast(T("Matchen är bortkopplad och kan nu ändras fritt.","Ottelu on irrotettu, ja sitä voi nyt muokata vapaasti."));changed();break}
+      toast(T("Matchen är bortkopplad och kan nu ändras fritt.","Ottelu on irrotettu, ja sitä voi nyt muokata vapaasti."));changed(false);break}
     case"mf-edit":go(()=>{const m=matchOf(S.mid);if(m&&!locked(m)){const r=Array.isArray(m.res)?m.res:["",""];S.mform={id:m.id,date:m.date||"",opp:m.opp||"",type:mtype(m),sel:m.players.slice(),gk:Array.isArray(m.gkd)?m.gkd.slice():m.players.filter(id=>(pById(id)||{}).pos==="MV"),rf:r[0],ra:r[1]}}S.ev=null});break;
     case"mf-cancel":go(()=>{S.mform=null});break;
     /* Målvakter (positionen MV) väljs som målvakt i matchen direkt, och kan ändras */
@@ -2482,6 +2755,11 @@ document.addEventListener("click",ev=>{
     case"ice-none":e.ice=[];render(true);break;
     case"ev-pid":e.pid=d.id;render(true);break;
     case"min":e.min=Number(d.v);render(true);break;
+    case"reload":location.reload();break;
+    case"img":shareImage();break;
+    case"img-share":if(S.img&&S.img.file)navigator.share({files:[S.img.file]}).catch(()=>{});break;
+    case"img-copy":if(S.img&&S.img.blob)navigator.clipboard.write([new ClipboardItem({"image/png":S.img.blob})]).then(()=>toast(T("Bilden är kopierad.","Kuva on kopioitu.")),()=>toast(T("Kunde inte kopiera bilden.","Kuvaa ei voitu kopioida.")));break;
+    case"img-close":if(S.img&&S.img.url)URL.revokeObjectURL(S.img.url);S.img=null;render(true);break;
     case"undo":{const u=S.toast&&S.toast.undo;S.toast=null;if(u)u();else render(true);break}
     case"del":{
       const m=matchOf(S.mid);if(m&&locked(m))break;
@@ -2508,7 +2786,7 @@ document.addEventListener("click",ev=>{
         p.nr=nr;
       }
       p.name=name;p.pos=pos;S.edit=null;changed();break}
-    case"phide":{const p=s.players.find(x=>x.id===d.id);if(p){if(p.hide)delete p.hide;else p.hide=true}changed();break}
+    case"phide":{const p=s.players.find(x=>x.id===d.id);if(p){if(p.hide)delete p.hide;else p.hide=true}changed(false);break}
     case"pdel":{
       {const p=s.players.find(x=>x.id===d.id);if(!p||p.tpid||!confirmTwice("p:"+d.id))break}
       s.players=s.players.filter(p=>p.id!==d.id);
@@ -2521,34 +2799,28 @@ document.addEventListener("click",ev=>{
     case"esave":{
       const lag=val("es-lag").trim();if(!lag){toast(T("Ange lagets namn.","Anna joukkueen nimi."));render(true);break}
       s.lag=lag;s.serie=val("es-serie").trim();s.sasong=val("es-sas").trim();
-      S.sheet=false;toast(T("Uppgifterna är sparade.","Tiedot on tallennettu."));changed();break}
+      S.sheet=false;toast(T("Uppgifterna är sparade.","Tiedot on tallennettu."));changed(false);break}
     case"sdel":{
       if(!s||!confirmTwice("s:"+s.id))break;
       D.seasons=D.seasons.filter(x=>x.id!==s.id);
       sid=D.seasons[0]?D.seasons[0].id:null;LS.set("sid",sid);S.sheet=false;setMid(null);
-      toast(T("Säsongen är borttagen.","Kausi on poistettu."));changed();break}
+      toast(T("Säsongen är borttagen.","Kausi on poistettu."));changed(false);break}
     case"newseason":{
       const lag=val("ns-lag").trim();if(!lag){toast(T("Ange lagets namn.","Anna joukkueen nimi."));render(true);break}
       const copy=document.getElementById("ns-copy"),old=copy&&copy.checked?players.slice():[];
       const n=newSeason(lag,val("ns-serie").trim(),val("ns-sas").trim(),old.map(p=>({id:uid(),nr:p.nr,name:p.name,pos:p.pos||"UP"})));
       if(s&&copy)n.pm=s.pm;
       D.seasons.push(n);LS.set("sid",n.id);sid=n.id;S.sheet=false;S.ev=null;S.mform=null;setMid(null);
-      toast(T("Nytt lag skapat.","Uusi joukkue luotu."));changed();break}
+      toast(T("Nytt lag skapat.","Uusi joukkue luotu."));changed(false);break}
     /* tulospalvelu */
     case"tp-sync":tpSync(false);break;
     case"tp-full":tpSync(true);break;
-    case"tp-unskip":if(!confirmTwice("unskip"))break;s.tpSkip=[];s.matches.forEach(m=>{delete m.notGid});toast(T("Tryck på Hämta matcher för att hämta dem.","Hae ne painamalla Hae ottelut."));changed();break;
-    case"tp-unlink":if(!confirmTwice("tpunlink"))break;delete s.tp;delete s.tpNext;delete s.tpAt;delete s.tpNores;delete s.tpTable;delete s.tpSeries;s.matches.forEach(m=>{if(m.gid){m.xgid=m.gid;delete m.gid;delete m.nores}});toast(T("Säsongen är bortkopplad från tulospalvelu.","Kauden yhteys tulospalveluun on poistettu."));changed();break;
+    case"tp-unskip":if(!confirmTwice("unskip"))break;s.tpSkip=[];s.matches.forEach(m=>{delete m.notGid});toast(T("Tryck på Hämta matcher för att hämta dem.","Hae ne painamalla Hae ottelut."));changed(false);break;
+    case"tp-unlink":if(!confirmTwice("tpunlink"))break;delete s.tp;delete s.tpNext;delete s.tpAt;delete s.tpNores;delete s.tpTable;delete s.tpSeries;s.matches.forEach(m=>{if(m.gid){m.xgid=m.gid;delete m.gid;delete m.nores}});toast(T("Säsongen är bortkopplad från tulospalvelu.","Kauden yhteys tulospalveluun on poistettu."));changed(false);break;
     case"lk-new":openLink("new");break;
     case"lk-link":openLink("link");break;
     case"lk-cancel":go(()=>{S.link=null});break;
     case"lk-save":linkSave();break;
-    case"px-save":{
-      const v=val("px").trim();
-      if(v&&!/^https?:\/\//i.test(v)){toast(T("Adressen ska börja med https://","Osoitteen pitää alkaa https://"));render(true);break}
-      LS.set("proxy",v);
-      tp("helpers/getlevels",{season:tpSeasonNow()}).then(r=>{toast(Array.isArray(r)&&r.length?T("Anslutningen fungerar.","Yhteys toimii."):T("Svaret var tomt. Kontrollera adressen.","Vastaus oli tyhjä. Tarkista osoite."));render(true)},er=>{toast(er.message);render(true)});
-      toast(T("Testar anslutningen…","Testataan yhteyttä…"));render(true);break}
     /* data */
     case"exp-dl":exportDownload();break;
     case"exp-share":exportShare();break;
@@ -2581,7 +2853,7 @@ document.addEventListener("change",async ev=>{
   else if(t.id==="steam"){S.sown=t.value==="own";S.steam=S.sown?"":t.value;LS.set("sown",S.sown);t.blur();render(true)}
   else if(t.id==="car-scope"){S.carScope=t.value;LS.set("carscope",S.carScope);t.blur();render(true)}
   else if(t.id==="clip-per"){S.clipPer=t.value;LS.set("clipper",S.clipPer);t.blur();render(true)}
-  else if(t.id==="pm-toggle"){cur().pm=t.checked;toast(t.checked?T("+/- är påslaget.","+/- on käytössä."):T("+/- är avstängt. Inmatad data sparas ändå.","+/- ei ole käytössä. Kirjatut tiedot säilyvät."));changed()}
+  else if(t.id==="pm-toggle"){cur().pm=t.checked;toast(t.checked?T("+/- är påslaget.","+/- on käytössä."):T("+/- är avstängt. Inmatad data sparas ändå.","+/- ei ole käytössä. Kirjatut tiedot säilyvät."));changed(false)}
   else if(t.id==="mf-type"&&S.mform){S.mform.type=t.value;t.blur()}
   else if(t.id==="mflt-p"){S.mflt={...(S.mflt||{}),p:t.value};t.blur();render(true)}
   else if(t.id==="ev-min"){if(S.ev)S.ev.min=Number(t.value)||0;t.blur();render(true)}
@@ -2602,9 +2874,12 @@ document.addEventListener("change",async ev=>{
 });
 document.addEventListener("focusout",()=>{if(S.pending)setTimeout(()=>{if(S.pending)render()},50)});
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.dataset&&d.dataset.k)OPEN[d.dataset.k]=d.open},true);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){checkUpdate();autoSync()}});
+/* Äldre versioner räknade även inställningar som osparade ändringar: nollställ om ingen egen data finns */
+if(D.changes&&!ownData()){D.changes=0;persist()}
 sync();render(true);
 setTimeout(autoSync,800);
+setTimeout(updLoop,1500);
 </script>
 </body>
 </html>

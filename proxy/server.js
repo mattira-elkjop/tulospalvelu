@@ -56,7 +56,7 @@ http
   .createServer((req, res) => {
     const u = new URL(req.url, "http://localhost");
     if (u.pathname.startsWith("/api/")) return proxy(u.pathname.slice(5), u.search, res);
-    const STATIC = { "/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript" };
+    const STATIC = { "/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript", "/version.json": "application/json" };
     const file = STATIC[u.pathname] ? u.pathname.slice(1) : /^\/icons\/[a-z0-9-]+\.png$/.test(u.pathname) ? u.pathname.slice(1) : null;
     if (file) {
       return fs.readFile(path.join(__dirname, "..", file), (err, data) => {

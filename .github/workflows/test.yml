@@ -18,6 +18,6 @@ jobs:
       - name: Byggd HTML är uppdaterad
         run: |
           python src/filapp/build.py
-          git diff --exit-code -- index.html src/filapp/Lagets_poangliga.html || (echo "::error::Kör python src/filapp/build.py och committa index.html" && exit 1)
+          git diff --exit-code -- index.html version.json src/filapp/Lagets_poangliga.html || (echo "::error::Kör python src/filapp/build.py och committa index.html" && exit 1)
       - name: Tester
         run: node --test test/*.test.js test/*.test.mjs

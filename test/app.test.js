@@ -11,7 +11,7 @@ const SRC = fs.readFileSync(path.join(__dirname, "..", "src", "filapp", "app.js"
 const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
- views,seriesRankOf,shareText,
+ views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
@@ -1038,4 +1038,45 @@ test("karriär: rader ur protokollen från registret har målvaktssiffror, målv
   const h = A.viewScout(A.scoutInfo(501));
   assert.match(h, /data-src="p"/, "raden räknad ur protokollen i registret");
   assert.match(h, /Som målvakt/);
+});
+
+test("byggd app har samma version som version.json (automatisk uppdatering)", () => {
+  const root = path.join(__dirname, "..");
+  const v = JSON.parse(fs.readFileSync(path.join(root, "version.json"), "utf8")).v;
+  assert.match(v, /^[0-9a-f]{12}$/);
+  assert.ok(fs.readFileSync(path.join(root, "index.html"), "utf8").includes(`const APP_V="${v}"`), "index.html och version.json kommer från samma bygge");
+  assert.ok(SRC.includes('const APP_V="__BUILD__"'), "app.js har platshållaren, build.py fyller i versionen");
+  const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
+  assert.match(sw, /version\\.json/, "service workern sparar aldrig version.json");
+});
+
+test("osparade ändringar: bara egen data räknas, inte inställningar", async () => {
+  const A = makeApp(baseData());
+  await A.tpSync(false);
+  const s = A.cur(), p = byNr(A, 5)[0];
+  A.click({ a: "phide", id: p.id });
+  A.change("pm-toggle", "");
+  assert.equal(A.unsaved(), false, "dölja spelare och +/- av/på är inställningar");
+  s.pm = true;
+  const m = matchByGid(A, 1001); A.setMid(m.id); A.sync();
+  const g1 = s.goals.find(x => x.k === "Goal_1");
+  A.openEditor("g", g1.id, true); A.S.ev.ice = [byNr(A, 7)[0].id]; A.saveEvent();
+  assert.equal(A.unsaved(), true, "+/- ifyllt för hand kan inte hämtas igen");
+});
+
+test("nästa match: tabell, form och tidigare möten, och matchen i siffror", async () => {
+  const d = baseData();
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const s = A.cur();
+  assert.ok(Array.isArray(s.tpAll) && s.tpAll.length === 2, "seriens spelade matcher sparas i kort form");
+  assert.deepEqual(A.teamForm("Borta").map(x => x.r), ["L", "T"]);
+  assert.equal(A.meetings("Borta").R.w, 1);
+  const g = s.tpNext[0];
+  const h = A.previewCard(g, true);
+  assert.match(h, /Nästa match|Matchdag/);
+  assert.match(h, /Placering/);
+  assert.match(h, /class="frm"/);
+  assert.match(h, /Mot Borta den här säsongen/);
+  assert.match(h, /<b>1–1–0<\/b>/);
 });
