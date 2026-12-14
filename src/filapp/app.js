@@ -564,7 +564,7 @@ function viewMatches(){
   const m=S.mid&&matchOf(S.mid);if(m)return viewMatch(m);
   if(S.link)return linkCard();
   const up=S.up!=null&&upcoming()[S.up];
-  if(up)return `<button class="link" data-a="up-back">${ic("back")}${T("Alla matcher","Kaikki ottelut")}</button>`+previewCard(up,false);
+  if(up)return `<button class="link" data-a="up-back">${ic("back")}${T("Alla matcher","Kaikki ottelut")}</button>`+previewCard(up,false,true);
   const ms=sortedMatches();let mon="",list="";
   ms.forEach(m=>{const k=String(m.date||"").slice(0,7);if(k!==mon){if(list)list+="</div>";mon=k;list+=`<div class="mon">${esc(m.date?fmtMonth(m.date):T("Utan datum","Ei päivämäärää"))}</div><div class="list">`}list+=gameRow(m)});
   if(list)list+="</div>";
@@ -1502,7 +1502,7 @@ function cmpRows(rows){
     const bar=num&&o.bar!==false&&mx>0?`<div class="cb"><span><i class="h${best.includes("hv")?"":" lo"}" style="width:${Math.round(hv/mx*100)}%"></i></span><span><i class="a${best.includes("av")?"":" lo"}" style="width:${Math.round(av/mx*100)}%"></i></span></div>`:"";
     return `<div class="ci"><div class="cr"><b class="cv${!num||best.includes("hv")?" best":""}">${fmt(h)}</b><span class="cl">${label}</span><b class="cv a${!num||best.includes("av")?" best":""}">${fmt(a)}</b></div>${bar}</div>`}).join("")}</div>`;
 }
-const cmpHead=(h,a)=>`<div class="cmph"><span>${logo(h,"s")}${esc(h)}</span><span>${esc(a)}${logo(a,"s")}</span></div>`;
+const cmpHead=(h,a,noA)=>`<div class="cmph"><span>${logo(h,"s")}${esc(h)}</span><span>${esc(a)}${noA?"":logo(a,"s")}</span></div>`;
 const RES_L=()=>({W:T("V","V"),T:T("O","T"),L:T("F","H")});
 /* Lagets senaste 5 resultat ur seriens alla matcher (s.tpAll), nyast sist */
 function teamForm(t){
@@ -1531,9 +1531,9 @@ function h2hCard(opp,curId,max){
 }
 /* Nästa match / matchdag: lag, tid, plats, tabell, form och tidigare möten. Samma kort öppnas från spelschemat. */
 function dayDiff(d){const a=Date.parse(d+"T12:00:00"),b=Date.parse(today()+"T12:00:00");return Math.round((a-b)/864e5)}
-function previewCard(g,featured){
+function previewCard(g,featured,detail){
   const s=cur(),us=ownName(s),h=g.h||(g.home?us:g.opp),a=g.a||(g.home?g.opp:us),n=dayDiff(g.date);
-  const tag=n===0?T("Matchdag","Ottelupäivä"):featured?T("Nästa match","Seuraava ottelu"):T("Kommande match","Tuleva ottelu");
+  const tag=n===0?T("Matchdag","Ottelupäivä"):featured||upcoming()[0]===g?T("Nästa match","Seuraava ottelu"):T("Kommande match","Tuleva ottelu");
   const until=n>1?T(`om ${n} dagar`,`${n} päivän päästä`):"";
   const tn=(t,cls)=>`<div class="tn ${cls}">${logo(t,"l")}<span>${esc(t)}</span></div>`;
   const rh=tableRow(h),ra=tableRow(a),fh=teamForm(h),fa=teamForm(a);
@@ -1552,8 +1552,71 @@ function previewCard(g,featured){
     <div class="mrow">${tn(h,"th")}<div class="ngt">${g.time?`<b>${esc(g.time)}</b><small>${esc(n===0?T("I dag","Tänään"):n===1?T("I morgon","Huomenna"):cap1(fmtDate(g.date,true)))}</small>`:`<b>${esc(fmtDay(g.date).d)}</b><small>${esc(fmtDay(g.date).w)} · ${T("tid ej klar","aika auki")}</small>`}</div>${tn(a,"ta")}</div>
     ${g.rink?`<div class="minfo">${esc(g.rink)}</div>`:""}
     ${cmp}
-    ${i>-1?`<p class="ngacts"><button class="btn small" data-a="ics-one" data-i="${i}">${ic("cal")}${T("Lägg i kalendern","Lisää kalenteriin")}</button></p>`:""}
-  </div>${h2hCard(g.opp||(g.home?a:h),null,3)}`;
+    <p class="ngacts">${!detail&&i>-1?`<button class="btn small primary" data-a="up-open" data-i="${i}">${T("Förbered matchen","Valmistaudu otteluun")}</button>`:""}${i>-1?`<button class="btn small" data-a="ics-one" data-i="${i}">${ic("cal")}${T("Kalender","Kalenteri")}</button>`:""}</p>
+  </div>${detail?prepCards(g):""}${h2hCard(g.opp||(g.home?a:h),null,detail?10:3)}`;
+}
+/* ---------- matchförberedelse: insikter och statistik mot nästa motståndare ----------
+   Bygger på lagets egna matcher mot motståndaren (alla typer, protokollen ger perioder, skott,
+   utvisningar och special teams), säsongens seriematcher som jämförelse, och seriens resultat
+   (s.tpAll, tabellen) för motståndarens form och målsnitt. Insikterna skrivs bara när underlaget räcker. */
+const r1=v=>Math.round(v*10)/10,dec1=v=>String(r1(v)).replace(".",",");
+const perOrd=i=>i<3?T(["1:a","2:a","3:e"][i]+" perioden",(i+1)+". erässä"):T("förlängningen","jatkoajalla");
+function maxPer(per,k){
+  let best=-1,tot=0;(per||[]).forEach((x,i)=>{if(!x)return;tot+=x[k];if(best<0||x[k]>per[best][k])best=i});
+  return best<0?null:{i:best,v:per[best][k],tot};
+}
+function prepInsights(opp,R,A){
+  const s=cur(),out=[],pct=(a,b)=>b?Math.round(a/b*100)+" %":"–";
+  if(R.gp)out.push(T(`Hittills mot ${opp}: ${R.w}–${R.t}–${R.l} (V–O–F), mål ${R.gf}–${R.ga}.`,`Tähän asti vastaan ${opp}: ${R.w}–${R.t}–${R.l} (V–T–H), maalit ${R.gf}–${R.ga}.`));
+  else out.push(T(`Första mötet med ${opp} den här säsongen.`,`Ensimmäinen kohtaaminen ${opp}:n kanssa tällä kaudella.`));
+  /* perioder mot motståndaren, sedan hela säsongen */
+  const ga=maxPer(R.per,"a"),gf=maxPer(R.per,"f");
+  if(ga&&ga.tot>=3&&ga.v/ga.tot>=.4)out.push(T(`Mot ${opp} har vi släppt in flest mål i ${perOrd(ga.i)} (${ga.v} av ${ga.tot}).`,`Vastaan ${opp} olemme päästäneet eniten maaleja ${perOrd(ga.i)} (${ga.v}/${ga.tot}).`));
+  if(gf&&gf.tot>=3&&gf.v/gf.tot>=.4)out.push(T(`Mot ${opp} har vi gjort flest mål i ${perOrd(gf.i)} (${gf.v} av ${gf.tot}).`,`Vastaan ${opp} olemme tehneet eniten maaleja ${perOrd(gf.i)} (${gf.v}/${gf.tot}).`));
+  const sa=maxPer(A.per,"a");
+  if(sa&&sa.tot>=6&&sa.v/sa.tot>=.38&&!(ga&&ga.i===sa.i&&ga.tot>=3))out.push(T(`Under säsongen släpper vi in flest mål i ${perOrd(sa.i)} (${sa.v} av ${sa.tot}).`,`Kaudella päästämme eniten maaleja ${perOrd(sa.i)} (${sa.v}/${sa.tot}).`));
+  /* utvisningar */
+  if(R.pimGames&&A.pimGames){
+    const a=R.pim/R.pimGames,b=A.pim/A.pimGames,o=R.pimA/R.pimGames;
+    if(a>=b*1.25&&a-b>=2)out.push(T(`Vi har suttit mer utvisade mot ${opp}: ${dec1(a)} min per match (säsongen ${dec1(b)}).`,`Olemme istuneet enemmän jäähyllä vastaan ${opp}: ${dec1(a)} min/ottelu (kausi ${dec1(b)}).`));
+    else if(a<=b*.75&&b-a>=2)out.push(T(`Mot ${opp} har vi hållit oss ute ur utvisningsbåset: ${dec1(a)} min per match (säsongen ${dec1(b)}).`,`Vastaan ${opp} olemme välttäneet jäähyjä: ${dec1(a)} min/ottelu (kausi ${dec1(b)}).`));
+    if(o-a>=4)out.push(T(`${opp} har tagit fler utvisningar än vi (${dec1(o)} mot ${dec1(a)} min per match), så powerplay kan bli viktigt.`,`${opp} on ottanut enemmän jäähyjä (${dec1(o)} vs ${dec1(a)} min/ottelu), joten ylivoima voi ratkaista.`));
+  }
+  /* special teams */
+  if(R.ppo>=3)out.push(T(`Powerplay mot ${opp}: ${R.ppg} mål på ${R.ppo} tillfällen (${pct(R.ppg,R.ppo)}, säsongen ${pct(A.ppg,A.ppo)}).`,`Ylivoima vastaan ${opp}: ${R.ppg} maalia ${R.ppo} tilanteesta (${pct(R.ppg,R.ppo)}, kausi ${pct(A.ppg,A.ppo)}).`));
+  if(R.pko>=3)out.push(T(`Boxplay mot ${opp}: ${R.pko-R.ppga} av ${R.pko} utan insläppt mål (${pct(R.pko-R.ppga,R.pko)}).`,`Alivoima vastaan ${opp}: ${R.pko-R.ppga}/${R.pko} ilman päästettyä maalia (${pct(R.pko-R.ppga,R.pko)}).`));
+  /* skott */
+  if(R.shotGames){const a=R.shots/R.shotGames,b=R.shotsA/R.shotGames;
+    if(b>=a*1.3&&b-a>=5)out.push(T(`${opp} har skjutit klart mer: ${dec1(b)} skott per match mot våra ${dec1(a)}.`,`${opp} on laukonut selvästi enemmän: ${dec1(b)} laukausta/ottelu, me ${dec1(a)}.`));
+    else if(a>=b*1.3&&a-b>=5)out.push(T(`Vi har skjutit klart mer mot ${opp}: ${dec1(a)} skott per match mot ${dec1(b)}.`,`Olemme laukoneet selvästi enemmän: ${dec1(a)} laukausta/ottelu, ${opp} ${dec1(b)}.`))}
+  /* motståndarens form och målsnitt i serien */
+  const f=teamForm(opp);let run=0;for(let i=f.length-1;i>=0&&f[i].r===(f[f.length-1]||{}).r;i--)run++;
+  if(run>=3&&f[f.length-1].r!=="T")out.push(f[f.length-1].r==="W"?T(`${opp} har vunnit sina ${run} senaste matcher.`,`${opp} on voittanut ${run} viimeisintä otteluaan.`):T(`${opp} har förlorat sina ${run} senaste matcher.`,`${opp} on hävinnyt ${run} viimeisintä otteluaan.`));
+  const tr=tableRow(opp),rows=(s.tpTable&&s.tpTable.rows)||[],gp=rows.reduce((t,r)=>t+r.gp,0),avgG=gp?rows.reduce((t,r)=>t+r.gf,0)/gp:0;
+  if(tr&&tr.gp>=3&&avgG){const a=tr.gf/tr.gp,b=tr.ga/tr.gp;
+    if(a>=avgG*1.25)out.push(T(`${opp} gör många mål: ${dec1(a)} per match (serien i snitt ${dec1(avgG)}).`,`${opp} tekee paljon maaleja: ${dec1(a)}/ottelu (sarjan keskiarvo ${dec1(avgG)}).`));
+    if(b>=avgG*1.25)out.push(T(`${opp} släpper in många mål: ${dec1(b)} per match (serien i snitt ${dec1(avgG)}).`,`${opp} päästää paljon maaleja: ${dec1(b)}/ottelu (sarjan keskiarvo ${dec1(avgG)}).`));
+    else if(b<=avgG*.75)out.push(T(`${opp} släpper in få mål: ${dec1(b)} per match (serien i snitt ${dec1(avgG)}).`,`${opp} päästää vähän maaleja: ${dec1(b)}/ottelu (sarjan keskiarvo ${dec1(avgG)}).`));
+  }
+  return out;
+}
+function prepCards(g){
+  const s=cur(),us=ownName(s),opp=g.opp||(g.home?g.a:g.h);
+  const R=teamStats(meetings(opp).ms),A=teamStats(s.matches.filter(m=>mtype(m)==="serie"));
+  const ins=prepInsights(opp,R,A);
+  let html=`<div class="card"><h2>${T("Inför matchen","Ennen ottelua")}</h2><ul class="ins">${ins.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></div>`;
+  if(R.gp){
+    const rows=[[T("Mål per match","Maaleja / ottelu"),r1(R.gf/R.gp),r1(R.ga/R.gp),{f:dec1}]];
+    if(R.shotGames)rows.push([T("Skott per match","Laukauksia / ottelu"),r1(R.shots/R.shotGames),r1(R.shotsA/R.shotGames),{f:dec1}]);
+    if(R.pimGames)rows.push([T("Utvisningsmin per match","Jäähymin / ottelu"),r1(R.pim/R.pimGames),r1(R.pimA/R.pimGames),{f:dec1,low:true}]);
+    if(R.spGames&&(R.ppo||R.pko))rows.push([T("Mål i powerplay","Ylivoimamaalit"),R.ppg,R.ppga]);
+    const per=R.per.map((x,i)=>x?[i<3?T((i+1)+". perioden",(i+1)+". erä"):T("Förlängning","Jatkoaika"),x.f,x.a]:null).filter(Boolean);
+    html+=`<div class="card"><h2>${T("Mot","Vastaan")} ${esc(opp)} ${T("i år","tällä kaudella")} <span class="mu">· ${R.gp} ${T(R.gp===1?"match":"matcher",R.gp===1?"ottelu":"ottelua")}</span></h2>${cmpHead(us,opp)}${cmpRows(rows)}
+      ${per.length?`<h3 class="sec2">${T("Mål per period","Maalit erittäin")}</h3>${cmpRows(per)}`:""}</div>`;
+  }
+  /* hela säsongen per period som jämförelse */
+  if(A.per.length&&A.gp>1)html+=`<div class="card"><h2>${T("Hela säsongen per period","Koko kausi erittäin")} <span class="mu">· ${A.gp} ${T("seriematcher","sarjaottelua")}</span></h2>${cmpHead(us,T("Motståndarna","Vastustajat"),true)}${cmpRows(A.per.map((x,i)=>x?[i<3?T((i+1)+". perioden",(i+1)+". erä"):T("Förlängning","Jatkoaika"),x.f,x.a]:null).filter(Boolean))}</div>`;
+  return html;
 }
 const ICS_TZ=["BEGIN:VTIMEZONE","TZID:Europe/Helsinki","BEGIN:STANDARD","DTSTART:19701025T040000","TZOFFSETFROM:+0300","TZOFFSETTO:+0200","TZNAME:EET","RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU","END:STANDARD","BEGIN:DAYLIGHT","DTSTART:19700329T030000","TZOFFSETFROM:+0200","TZOFFSETTO:+0300","TZNAME:EEST","RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU","END:DAYLIGHT","END:VTIMEZONE"];
 function icsText(list){
