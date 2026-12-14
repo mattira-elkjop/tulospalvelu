@@ -76,3 +76,12 @@ test("nattligt jobb: juniorserier, bara ändrade serier skrivs, gamla säsonger 
   assert.equal(junior("U13 Valkoinen"), true); assert.equal(junior("U 9 Leijonaliiga"), false); assert.equal(junior("Mestis"), false); assert.equal(junior("N16"), true);
   assert.deepEqual(compact([{ PlayerID: 1, TeamID: 2, TeamAbbrv: "X", FirstName: "Testi", Yob: "2010" }]), [[1, 2, "X", 0, 0, 0, 0, 2010]], "namn tas inte med");
 });
+
+test("nattligt jobb: fel nyckel eller saknad nyckel i Workern stoppar innan tulospalvelu anropas", async () => {
+  for (const [e, key, re] of [[env(), "fel", /olika/], [{ DB: fakeD1() }, KEY, /ingen INGEST_KEY/]]) {
+    let tp = 0;
+    const fetchFn = async (url, init) => { const u = new URL(url), p = u.pathname.slice(1); if (p === "ingest" || p === "crawl-state") return call(e, p + u.search, init); tp++; return new Response("[]"); };
+    await assert.rejects(crawl({ fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 1, key, log: () => {} }), re);
+    assert.equal(tp, 0);
+  }
+});

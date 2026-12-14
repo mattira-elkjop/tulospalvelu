@@ -27,6 +27,10 @@ export const junior = name => { const m = String(name || "").match(/^[UN]\s?(\d+
 export const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 export const compact = players => (players || []).map(p => [p.PlayerID, p.TeamID, p.TeamAbbrv, p.PlayerGames || 0, p.PlayerGoals || 0, p.PlayerAssists || 0, p.PlayerPenaltyMin || 0, Number(p.Yob) || 0]);
 
+const ingestError = status => Object.assign(new Error("Kan inte skriva till registret: " + (
+  status === 404 ? "Workern har ingen INGEST_KEY eller ingen databas (Cloudflare: Workern → Settings → Variables and Secrets, namn INGEST_KEY, typ Secret)"
+    : status === 403 ? "INGEST_KEY i GitHub och i Cloudflare är olika" : "Workern svarade " + status)), { ingest: true });
+
 export async function crawl(opts = {}) {
   const fetchFn = opts.fetch || fetch, sleep = opts.sleep || (ms => new Promise(r => setTimeout(r, ms)));
   const log = opts.log || console.log, now = opts.season || seasonNow(), t0 = Date.now();
@@ -54,13 +58,18 @@ export async function crawl(opts = {}) {
   }
   async function post(body) {
     const r = await fetchFn(WORKER + "ingest", { method: "POST", headers: { "content-type": "application/json", "x-ingest-key": KEY || opts.key }, body: JSON.stringify(body) });
-    if (!r.ok) throw Object.assign(new Error("ingest " + r.status), { ingest: true });
+    if (!r.ok) throw ingestError(r.status);
     const j = await r.json();
     st.written += j.written || 0;
   }
 
   for (let season = now; season > now - nSeasons && !timeUp(); season--) {
     let state;
+    if (season === now) {
+      // Kontrollera skrivningen innan något hämtas från tulospalvelu (fel nyckel ska inte kosta anrop)
+      const r = await fetchFn(WORKER + "ingest", { method: "POST", headers: { "content-type": "application/json", "x-ingest-key": KEY || opts.key }, body: "{}" });
+      if (r.status === 404 || r.status === 403) throw ingestError(r.status);
+    }
     try { state = await get("crawl-state", { season }); }
     catch (e) { if (e.status === 404) { log("Registret är inte kopplat till Workern (ingen D1-databas). Inget att göra."); return st; } throw e; }
     if (season < now && state.season && state.season.done) { log(`Säsong ${season}: klar sedan tidigare`); continue; }
