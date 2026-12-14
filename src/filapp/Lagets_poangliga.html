@@ -1963,10 +1963,13 @@ function regMerge(car,reg){
   const inReg=new Set();
   if(!reg||!Array.isArray(reg.rows)||!Array.isArray(reg.seasons))return inReg;
   reg.seasons.filter(s=>s.done).forEach(s=>inReg.add(s.season));
-  const rr=reg.rows.filter(r=>inReg.has(r.season)).map(r=>({season:r.season,ssid:r.ssid,sn:r.sn||"",t:r.team,tid:r.tid,gp:r.gp||0,g:r.g||0,a:r.a||0,u:r.u||0}));
+  /* src "p" = räknat ur matchprotokollen (serier utan publicerad statistik, U13): registret har då
+     också målvaktssiffrorna (gq), och målvaktslistan (tom för dessa serier) hämtas inte. */
+  const rr=reg.rows.filter(r=>inReg.has(r.season)).map(r=>({season:r.season,ssid:r.ssid,sn:r.sn||"",t:r.team,tid:r.tid,gp:r.gp||0,g:r.g||0,a:r.a||0,u:r.u||0,
+    ...(r.src==="p"?{src:"p",gq:1,gg:r.gg||0,gpl:r.gpl||0,gga:r.gga||0,gsv:r.gsv||0}:{})}));
   /* Målvaktssiffror (från målvaktslistan, inte registret) behålls om raden är oförändrad */
   const was=new Map(car.rows.map(r=>[r.season+":"+r.ssid+":"+r.tid,r]));
-  rr.forEach(r=>{const o=was.get(r.season+":"+r.ssid+":"+r.tid);if(o&&o.gq&&o.gp===r.gp)Object.assign(r,{gq:1,gg:o.gg,gpl:o.gpl,gga:o.gga,gsv:o.gsv})});
+  rr.forEach(r=>{if(r.gq)return;const o=was.get(r.season+":"+r.ssid+":"+r.tid);if(o&&o.gq&&o.gp===r.gp)Object.assign(r,{gq:1,gg:o.gg,gpl:o.gpl,gga:o.gga,gsv:o.gsv})});
   car.rows=car.rows.filter(r=>!inReg.has(r.season)).concat(rr).sort((a,b)=>b.season-a.season||b.gp-a.gp);
   const yr=reg.rows.find(r=>r.yob>0);if(yr)car.y=yr.yob;
   car.reg=inReg.size?{n:inReg.size,s:[...inReg],at:Math.max(...reg.seasons.filter(s=>s.done).map(s=>s.at||0))}:null;
@@ -1977,7 +1980,7 @@ function regMerge(car,reg){
    säsonger bara en gång, gq). Matcher som utespelare = matcher − matcher som målvakt.
    busy = karriärhämtningen pågår (meddelande och avbryt), annars tyst i bakgrunden. Ger ett fel vid 429. */
 async function careerGk(id,car,busy){
-  const now=tpSeasonNow(),todo=car.rows.filter(r=>!r.gq||(busy&&r.season>=now));
+  const now=tpSeasonNow(),todo=car.rows.filter(r=>r.src!=="p"&&(!r.gq||(busy&&r.season>=now)));
   let k=0;
   for(const r of todo){
     if(busy&&S.car&&S.car.stop)break;
@@ -2196,7 +2199,7 @@ function careerCard(x){
     const R=rows.map(r=>{const gg=r.gg||0,sgp=Math.max(0,r.gp-gg),only=gg>0&&sgp===0;return {...r,gg,sgp,only}});
     const skr=R.filter(r=>!r.only),gkr=R.filter(r=>r.gg>0),mixed=gkr.some(r=>!r.only);
     const sum=(L,f)=>L.reduce((t,r)=>t+(f(r)||0),0);
-    const name=r=>`<b>${esc(r.t)}</b><br><small class="mu">${esc(r.sn)}${r.own?" · "+T("från matchprotokollen i appen","sovelluksen pöytäkirjoista"):""}</small>`;
+    const name=r=>`<b>${esc(r.t)}</b><br><small class="mu">${esc(r.sn)}${r.own?" · "+T("från matchprotokollen i appen","sovelluksen pöytäkirjoista"):r.src==="p"?" · "+T("räknat ur matchprotokollen","laskettu pöytäkirjoista"):""}</small>`;
     const tr=(a,b,r,cls)=>`<tr${cls?` class="${cls}"`:""}><td>${a}</td><td>${b}</td><td>${r.gp}</td><td>${r.g}</td><td>${r.a}</td><td class="b">${r.g+r.a}</td><td>${r.u}</td></tr>`;
     const sk=skr.length?`${gkr.length?`<h3 class="sec">${T("Som utespelare","Kenttäpelaajana")}</h3>`:""}<table class="pt car"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Lag och serie","Joukkue ja sarja")}</th><th>${T("M","O")}</th><th>${T("Mål","M")}</th><th>${T("Ass","S")}</th><th>P</th><th>${T("Utv","RM")}</th></tr></thead><tbody>
       ${skr.map(r=>tr(seasonTxt(r.season)+(r.gg?" *":""),name(r),{...r,gp:r.sgp})).join("")}${skr.length>1?tr(T("Totalt","Yhteensä"),"",{gp:sum(skr,r=>r.sgp),g:sum(skr,r=>r.g),a:sum(skr,r=>r.a),u:sum(skr,r=>r.u)},"tot"):""}</tbody></table>`:"";

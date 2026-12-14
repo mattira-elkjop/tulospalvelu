@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../proxy/worker.js";
 import { crawl, junior, compact } from "../scripts/crawl.mjs";
+import { gameLines } from "../scripts/protocol.mjs";
 
 // Minimal D1 ovanpå node:sqlite: prepare().bind().all()/run(), batch()
 function fakeD1() {
@@ -60,6 +61,7 @@ test("nattligt jobb: juniorserier, bara ändrade serier skrivs, gamla säsonger 
     if (p === "helpers/getlevels") return J([{ LevelID: 1, LevelName: "U13 Valkoinen" }, { LevelID: 2, LevelName: "Mestis" }, { LevelID: 3, LevelName: "U 9 Leijonaliiga" }]);
     if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
     if (p === "serie/helpers/getsubseries") return J(q.levelid === "1" ? [{ subSerieId: 10, subSerieName: "A" }, { subSerieId: 11, subSerieName: "B" }] : [{ subSerieId: 99, subSerieName: "fel nivå" }]);
+    if (p === "helpers/getgames") return J([{ Games: [] }]);
     if (p === "helpers/getplayers") return J({ Players: q.subSerieId === "10" ? [{ PlayerID: 501, TeamID: 7, TeamAbbrv: "L", PlayerGames: 3, PlayerGoals: 1, PlayerAssists: 2, PlayerPenaltyMin: 0, Yob: "2014", FirstName: "Testi" }] : [] });
     return new Response("{}", { status: 404 });
   };
@@ -84,4 +86,78 @@ test("nattligt jobb: fel nyckel eller saknad nyckel i Workern stoppar innan tulo
     await assert.rejects(crawl({ fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 1, key, log: () => {} }), re);
     assert.equal(tp, 0);
   }
+});
+
+// Påhittad U13-match: hemma 1 (tröjor 1 MV, 7, 9), borta 2 (tröjor 30 MV, 31 MV reserv, 33)
+const GAME = { GameID: 900, HomeTeam: 1, AwayTeam: 2, HomeTeamAbbrv: "H", AwayTeamAbbrv: "B", GameStatus: 2, HomeGoals: 2, AwayGoals: 2, FinishedType: 3, GameEffTime: 2700, SubSerieID: 77, DeniedStats: 0, DeniedResults: 0 };
+const ROSTER = { HomeTeamGameRoster: { Players: [{ PersonID: 101, JerseyNr: 1, RoleAbbrv: "MV" }, { PersonID: 107, JerseyNr: 7, RoleAbbrv: "HY" }, { PersonID: 109, JerseyNr: 9, RoleAbbrv: "KE" }] },
+  AwayTeamGameRoster: { Players: [{ PersonID: 230, JerseyNr: 30, RoleAbbrv: "MV" }, { PersonID: 231, JerseyNr: 31, RoleAbbrv: "MV" }, { PersonID: 233, JerseyNr: 33, RoleAbbrv: "HY" }] } };
+const REPORT = { GameLogsUpdate: [
+  { Type: "GK_start", TeamId: 1, GameTime: 0, Period: 1, GoalkeeperJersey: 1 },
+  { Type: "GK_start", TeamId: 2, GameTime: 0, Period: 1, GoalkeeperJersey: 30 },
+  { Type: "Goal", TeamId: 1, GameTime: 100, Period: 1, HomeTeamGoals: 1, AwayTeamGoals: 0, ScorerJersey: 7, FirstAssistJersey: 9, GoalType: "YV" },
+  { Type: "Penalty", TeamId: 1, GameTime: 200, Period: 1, Jersey: 9, PenaltyMinutesNumber: 2 },
+  { Type: "Penalty", TeamId: 2, GameTime: 210, Period: 1, Jersey: 0, PenaltyMinutesNumber: 2 },
+  { Type: "Goal", TeamId: 2, GameTime: 900, Period: 2, HomeTeamGoals: 1, AwayTeamGoals: 1, ScorerJersey: 33 },
+  { Type: "Goal", TeamId: 2, GameTime: 950, Period: 2, HomeTeamGoals: 1, AwayTeamGoals: 1, ScorerJersey: 33, GoalType: "RL0" },
+  { Type: "GK_out", TeamId: 1, GameTime: 2600, Period: 3, GoalkeeperJersey: 1 },
+  { Type: "Goal", TeamId: 2, GameTime: 2650, Period: 3, HomeTeamGoals: 1, AwayTeamGoals: 2, ScorerJersey: 33 },
+  { Type: "Goal", TeamId: 1, GameTime: 2690, Period: 3, HomeTeamGoals: 2, AwayTeamGoals: 2, ScorerJersey: 9, FirstAssistJersey: 7, SecondAssistJersey: 1 },
+  { Type: "Goal", TeamId: 1, GameTime: 3000, Period: 5, HomeTeamGoals: 3, AwayTeamGoals: 2, ScorerJersey: 7, GoalType: "VL" },
+],
+  GoalkeeperSummary: [{ TeamName: "H", TeamGoalkeepers: [{ GkJersey: 1, GkSaves: [{ Period: 0, Saves: 20 }] }] },
+    { TeamName: "B", TeamGoalkeepers: [{ GkJersey: 30, GkSaves: [{ Period: 0, Saves: 25 }] }] }] };
+
+test("protokoll: rader per spelare och match (mål som räknas, straffslag, lagstraff, målvakter)", () => {
+  const L = Object.fromEntries(gameLines(GAME, REPORT, ROSTER).map(r => [r[0], r.slice(1)]));
+  // [tid, lag, mv, mål, assist, utv, i mål, insläppta, räddningar]
+  assert.deepEqual(L[107], [1, "H", 0, 1, 1, 0, 0, 0, 0], "avgörande straffslag räknas inte");
+  assert.deepEqual(L[109], [1, "H", 0, 1, 1, 2, 0, 0, 0]);
+  assert.deepEqual(L[101], [1, "H", 1, 0, 1, 0, 1, 1, 20], "målet i tom kasse belastar inte målvakten");
+  assert.deepEqual(L[233], [2, "B", 0, 2, 0, 0, 0, 0, 0], "missat straffslag (ställningen ökar inte) räknas inte");
+  assert.deepEqual(L[230], [2, "B", 1, 0, 0, 0, 1, 2, 25]);
+  assert.deepEqual(L[231], [2, "B", 1, 0, 0, 0, 0, 0, 0], "reservmålvakt: uppställd, inte i mål");
+  assert.equal(Object.keys(L).length, 6);
+});
+
+test("nattligt jobb: serie utan spelarstatistik räknas ur protokollen, bara nya eller ändrade matcher hämtas", async () => {
+  const e = env();
+  let game = { ...GAME }, calls = [];
+  const fetchFn = async (url, init) => {
+    const u = new URL(url), p = u.pathname.slice(1), q = Object.fromEntries(u.searchParams);
+    if (p === "ingest" || p === "crawl-state") return call(e, p + (u.search || ""), init);
+    calls.push(p);
+    const J = b => new Response(JSON.stringify(b), { status: 200 });
+    if (p === "helpers/getlevels") return J([{ LevelID: 1, LevelName: "U13 Valkoinen" }]);
+    if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+    if (p === "serie/helpers/getsubseries") return J([{ subSerieId: 77, subSerieName: "U13 lohko 1" }]);
+    if (p === "helpers/getplayers") return J({ Players: [] });
+    if (p === "helpers/getgames") return J([{ Games: [game, { ...GAME, GameID: 901, GameStatus: 1 }] }]);
+    if (p === "gamereport/getgamereportdata") return J(REPORT);
+    if (p === "game/helpers/getsummary") return J(ROSTER);
+    return new Response("{}", { status: 404 });
+  };
+  const logs = [];
+  const opts = { fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 1, key: KEY, log: m => logs.push(m) };
+  await crawl(opts);
+  assert.equal(calls.filter(c => c === "gamereport/getgamereportdata").length, 1, "bara spelade matcher");
+  let c = await (await call(e, "career?pid=230")).json();
+  assert.deepEqual(c.rows.map(r => [r.season, r.ssid, r.sn, r.team, r.gp, r.gg, r.gpl, r.gga, r.gsv, r.src]), [[2027, 77, "U13 lohko 1", "B", 1, 1, 1, 2, 25, "p"]]);
+  assert.equal(c.seasons[0].done, 1);
+  assert.ok(logs.some(m => /Ur protokollen: 1 matcher \(6 rader\)/.test(m)));
+  // natt 2: inget ändrat, inga protokoll hämtas
+  calls = [];
+  await crawl(opts);
+  assert.equal(calls.filter(c => c.startsWith("game")).length, 0);
+  // resultatet rättas: matchen hämtas om, de gamla raderna ersätts
+  game = { ...GAME, HomeGoals: 3 };
+  calls = [];
+  await crawl(opts);
+  assert.equal(calls.filter(c => c === "gamereport/getgamereportdata").length, 1);
+  c = await (await call(e, "career?pid=107")).json();
+  assert.equal(c.rows[0].gp, 1, "inte dubbelt");
+  // publiceras statistiken senare vinner den (protokollraden visas inte)
+  await post(e, { season: 2027, ssid: 77, hash: "x", rows: [[107, 1, "H", 30, 9, 9, 0, 2014]] });
+  c = await (await call(e, "career?pid=107")).json();
+  assert.deepEqual(c.rows.map(r => [r.gp, r.src || ""]), [[30, ""]]);
 });

@@ -120,6 +120,11 @@ async function onePlayer(target, pid, past, ctx) {
 // tabellen. En rad skrivs bara om siffrorna ändrats (pågående säsong skickas om varje natt, och
 // D1 räknar bara rader som faktiskt skrivs). Rader tas aldrig bort.
 // Uppmätt 2026-12-14 (säsongen 2025–26 lokalt): 260 juniorserier, 66 000 rader, 15 000 spelare, 3 MB.
+//
+// Serier som inte publicerar spelarstatistik men har matchprotokoll (U13 under säsongen) får en rad
+// per spelare och match i glines (räknad ur protokoll och laguppställning, scripts/protocol.mjs).
+// games håller reda på vilka matcher som finns (fingeravtryck: status, resultat, avgörande).
+// career summerar glines per serie och lag, och de raderna används bara där stats saknar serien.
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS stats (pid INTEGER NOT NULL, season INTEGER NOT NULL, ssid INTEGER NOT NULL, tid INTEGER NOT NULL,
@@ -127,7 +132,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS series (season INTEGER NOT NULL, ssid INTEGER NOT NULL, name TEXT, level TEXT, n INTEGER,
      hash TEXT, at INTEGER, PRIMARY KEY (season, ssid)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS seasons (season INTEGER PRIMARY KEY, done INTEGER, n INTEGER, at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS games (season INTEGER NOT NULL, gid INTEGER NOT NULL, ssid INTEGER, fp TEXT, at INTEGER,
+     PRIMARY KEY (season, gid)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS glines (pid INTEGER NOT NULL, gid INTEGER NOT NULL, season INTEGER, ssid INTEGER, tid INTEGER,
+     team TEXT, mv INTEGER, g INTEGER, a INTEGER, u INTEGER, gin INTEGER, gga INTEGER, gsv INTEGER, PRIMARY KEY (pid, gid)) WITHOUT ROWID`,
 ];
+const PER_LINE_STMT = 7; // matchrader per INSERT (13 parametrar per rad)
 const PER_STMT = 9; // rader per INSERT (10 parametrar per rad, D1 tillåter 100 parametrar per fråga)
 
 const schemaReady = new WeakSet();
@@ -150,7 +160,17 @@ async function career(env, url, json) {
         FROM stats s LEFT JOIN series r ON r.season = s.season AND r.ssid = s.ssid WHERE s.pid = ?`).bind(pid),
       env.DB.prepare("SELECT season, done, n, at FROM seasons"),
     ]);
-    return json(JSON.stringify({ rows: r.results || [], seasons: s.results || [] }), 200, { "cache-control": "public, max-age=300" });
+    const rows = r.results || [];
+    // Rader ur matchprotokollen (serier utan publicerad statistik). Tabellen saknas innan något matats in.
+    let p = [];
+    try {
+      p = (await env.DB.prepare(`SELECT l.season, l.ssid, l.tid, MAX(l.team) AS team, COUNT(*) AS gp, SUM(l.g) AS g, SUM(l.a) AS a,
+          SUM(l.u) AS u, SUM(l.mv) AS gg, SUM(l.gin) AS gpl, SUM(l.gga) AS gga, SUM(l.gsv) AS gsv, MAX(r.name) AS sn
+        FROM glines l LEFT JOIN series r ON r.season = l.season AND r.ssid = l.ssid WHERE l.pid = ? GROUP BY l.season, l.ssid, l.tid`).bind(pid).all()).results || [];
+    } catch (e) { p = []; }
+    const has = new Set(rows.map(x => x.season + ":" + x.ssid));
+    p.filter(x => !has.has(x.season + ":" + x.ssid)).forEach(x => rows.push({ ...x, yob: 0, src: "p", gq: 1 }));
+    return json(JSON.stringify({ rows, seasons: s.results || [] }), 200, { "cache-control": "public, max-age=300" });
   } catch (e) {
     // Tabellerna finns inte ännu (inget har matats in)
     return out(json, { rows: [], seasons: [] });
@@ -162,14 +182,17 @@ async function crawlState(env, url, json) {
   if (!env || !env.DB) return out(json, { error: "no register" }, 404);
   await ensureSchema(env.DB);
   const season = Number(url.searchParams.get("season"));
-  const [a, b] = await env.DB.batch([
+  const [a, b, c] = await env.DB.batch([
     env.DB.prepare("SELECT ssid, hash FROM series WHERE season = ?").bind(season),
     env.DB.prepare("SELECT season, done, n, at FROM seasons WHERE season = ?").bind(season),
+    env.DB.prepare("SELECT gid, fp FROM games WHERE season = ?").bind(season),
   ]);
-  return out(json, { series: (a.results || []).map(x => [x.ssid, x.hash]), season: (b.results || [])[0] || null });
+  return out(json, { series: (a.results || []).map(x => [x.ssid, x.hash]), season: (b.results || [])[0] || null,
+    games: (c.results || []).map(x => [x.gid, x.fp]) });
 }
 
-/* POST /ingest : en serie ({season, ssid, name, level, hash, rows:[[pid,tid,team,gp,g,a,u,yob]]})
+/* POST /ingest : en serie ({season, ssid, name, level, hash, rows:[[pid,tid,team,gp,g,a,u,yob]]}),
+   matcher ur protokollen ({season, ssid, games:[{gid, fp, old, lines:[[pid,tid,team,mv,g,a,u,gin,gga,gsv]]}]})
    eller en färdig säsong ({season, done:1, n}). Kräver headern x-ingest-key. */
 async function ingest(env, request, json) {
   if (!env || !env.DB || !env.INGEST_KEY) return out(json, { error: "no register" }, 404);
@@ -187,6 +210,28 @@ async function ingest(env, request, json) {
   const ssid = Number(b.ssid);
   if (!Number.isInteger(ssid) || ssid <= 0) return out(json, { error: "ssid" }, 400);
   const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const written = res => { const w = res.reduce((n, r) => n + (r && r.meta && Number.isFinite(r.meta.rows_written) ? r.meta.rows_written : NaN), 0); return Number.isFinite(w) ? w : null; };
+  if (Array.isArray(b.games)) {
+    const stmts = [];
+    let n = 0;
+    for (const gm of b.games.slice(0, 50)) {
+      const gid = Number(gm && gm.gid);
+      if (!Number.isInteger(gid) || gid <= 0) continue;
+      // Ändrad match (rättat resultat): ta bort de gamla raderna först (sällsynt, läser hela tabellen)
+      if (gm.old) stmts.push(db.prepare("DELETE FROM glines WHERE gid = ? AND season = ?").bind(gid, season));
+      const L = (Array.isArray(gm.lines) ? gm.lines : []).filter(r => Array.isArray(r) && Number(r[0]) > 0)
+        .map(r => [num(r[0]), gid, season, ssid, num(r[1]), String(r[2] || "").slice(0, 40), num(r[3]), num(r[4]), num(r[5]), num(r[6]), num(r[7]), num(r[8]), num(r[9])]);
+      for (let i = 0; i < L.length; i += PER_LINE_STMT) {
+        const part = L.slice(i, i + PER_LINE_STMT);
+        stmts.push(db.prepare("INSERT OR REPLACE INTO glines (pid, gid, season, ssid, tid, team, mv, g, a, u, gin, gga, gsv) VALUES " +
+          part.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ")).bind(...part.flat()));
+      }
+      stmts.push(db.prepare("INSERT OR REPLACE INTO games (season, gid, ssid, fp, at) VALUES (?, ?, ?, ?, ?)").bind(season, gid, ssid, String(gm.fp || ""), now));
+      n += L.length + 1;
+    }
+    const res = stmts.length ? await db.batch(stmts) : [];
+    return out(json, { ok: true, written: written(res) ?? n });
+  }
   const rows = (Array.isArray(b.rows) ? b.rows : [])
     .filter(r => Array.isArray(r) && Number(r[0]) > 0)
     .map(r => [num(r[0]), season, ssid, num(r[1]), String(r[2] || "").slice(0, 40), num(r[3]), num(r[4]), num(r[5]), num(r[6]), num(r[7])]);
@@ -201,6 +246,5 @@ async function ingest(env, request, json) {
   }
   const res = await db.batch(stmts);
   // rows_written från D1 (rader som faktiskt skrevs), annars antal skickade rader
-  const w = res.reduce((n, r) => n + (r && r.meta && Number.isFinite(r.meta.rows_written) ? r.meta.rows_written : NaN), 0);
-  return out(json, { ok: true, written: Number.isFinite(w) ? w : rows.length + 1 });
+  return out(json, { ok: true, written: written(res) ?? rows.length + 1 });
 }

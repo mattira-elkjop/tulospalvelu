@@ -1016,3 +1016,26 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   assert.match(h, /Alla säsonger finns i registret/);
   assert.doesNotMatch(h, /data-a="car-load"/);
 });
+
+test("karriär: rader ur protokollen från registret har målvaktssiffror, målvaktslistan hämtas inte", async () => {
+  const d = statsData();
+  const A0 = makeApp(d), now = A0.tpSeasonNow();
+  let gkCalls = 0;
+  d.tp = {
+    career: () => ({ rows: [{ season: now, ssid: 4378, tid: 7, team: "Annat", gp: 16, g: 0, a: 1, u: 28, gg: 11, gpl: 11, gga: 69, gsv: 367, yob: 0, sn: "U13 Valkoinen", src: "p", gq: 1 }],
+      seasons: [{ season: now, done: 1, at: 5 }] }),
+    "helpers/getgoalkeepers": () => { gkCalls++; return { Players: [] }; },
+    "helpers/getlevels": () => [],
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  await A.careerReg(501);
+  const r = A.SC[501].car.rows.find(x => x.ssid === 4378);
+  assert.deepEqual(plain([r.src, r.gq, r.gg, r.gpl, r.gga, r.gsv]), ["p", 1, 11, 11, 69, 367]);
+  A.S.carScope = "all";
+  await A.careerLoad(501);
+  assert.equal(gkCalls, 0, "målvaktslistan hämtas inte för rader ur protokollen");
+  const h = A.viewScout(A.scoutInfo(501));
+  assert.match(h, /räknat ur matchprotokollen/);
+  assert.match(h, /Som målvakt/);
+});
