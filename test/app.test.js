@@ -130,8 +130,9 @@ test("officiell +/- från tulospalvelu används och slår på +/-", async () => 
   const A = makeApp(d);
   await A.tpSync(false);
   assert.equal(A.cur().pm, true);
-  // Goal_1: +1 för 5, 11, 7. Goal_2 (insläppt): −1 för 5 och 90. Goal_3 saknar +/- i protokollet.
-  assert.equal(stat(A, 5).pm, 0); assert.equal(stat(A, 7).pm, 1); assert.equal(stat(A, 11).pm, 1); assert.equal(stat(A, 90).pm, -1);
+  // Goal_1: +1 för 5, 11, 7. Goal_2 (insläppt): −1 för 5 (90 är målvakt i matchen och får ingen +/-,
+  // som i tulospalvelu, där målvakter aldrig står i +/- -listorna). Goal_3 saknar +/- i protokollet.
+  assert.equal(stat(A, 5).pm, 0); assert.equal(stat(A, 7).pm, 1); assert.equal(stat(A, 11).pm, 1); assert.equal(stat(A, 90).pm, 0);
 });
 
 test("krock med egen match: välj tulospalvelus, behåll min eller olika matcher", async () => {
@@ -346,6 +347,80 @@ test("målvakter: räddningar, insläppta, vinst, minuter och tom kasse", async 
   assert.equal(gk.length, 3);
   assert.equal(gk.reduce((a, q) => a + q.sv, 0), 35);
   assert.equal(gk.reduce((a, q) => a + q.sec, 0), 1800 + 2550 + 900);
+});
+
+test("målvakt i vissa matcher och utespelare i andra: statistiken delas upp per roll", async () => {
+  const d = baseData();
+  const gke = (type, t, j) => ({ Type: type, TeamId: TID, Period: 1, GameTime: t, GoalkeeperJersey: j });
+  // 1001: DELTA (#7) är utespelare och gör Goal_3. 1002: DELTA är målvakt med #30 (som i verkligheten:
+  // annat nummer som målvakt), har assist på Goal_4 och 10 min utvisning. GAMMA (#90) är reserv i 1002.
+  d.rosters[1002] = [ROSTER[0], { ...ROSTER[1], JerseyNr: 12 }, ROSTER[2], { ...ROSTER[3], JerseyNr: 30, RoleAbbrv: "MV" }];
+  d.reports[1002][0].FirstAssistJersey = 30;
+  d.reports[1002].push(gke("GK_start", 0, 30), pen(TID, 1000, 30, 10));
+  d.gk = { 1002: [{ TeamName: "Hem", TeamGoalkeepers: [{ GkJersey: 30, GkSaves: [{ Period: 0, Saves: 15 }] }] }] };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const s = A.cur(), delta = byNr(A, 7)[0], gamma = byNr(A, 90)[0];
+  assert.equal(s.players.length, 4, "samma person med två nummer blir inte två spelare");
+  const r = stat(A, 7);
+  assert.deepEqual([r.tgp, r.gp, r.g, r.a, r.u], [2, 1, 1, 0, 0], "utespelare: bara matchen som utespelare");
+  assert.deepEqual([r.gdr, r.ggp, r.sv, r.gga, r.gw, r.gg, r.gas, r.gu], [1, 1, 15, 1, 0, 0, 1, 10], "målvakt: assist och utvisning räknas som målvakt");
+  const g = stat(A, 90);
+  assert.deepEqual([g.tgp, g.gp, g.gdr, g.ggp], [2, 0, 2, 0], "reservmålvakten är målvakt i båda matcherna, men inte i mål");
+  A.S.hide = false;
+  assert.ok(A.leaderboard().some(x => x.p.id === delta.id), "syns bland utespelarna");
+  assert.ok(!A.leaderboard().some(x => x.p.id === gamma.id), "ren målvakt syns inte bland utespelarna");
+  A.S.view = "mv";
+  assert.match(A.viewLista(), /P = mål och assist som målvakt/, "poängkolumn för målvakter när någon har poäng");
+  const games = A.playerGames(delta);
+  assert.deepEqual(plain(games.map(x => [x.gkr, x.pts, x.u])), [[false, 1, 0], [true, 1, 10]]);
+  const html = A.viewPlayer(delta);
+  assert.match(html, /Utespelare och målvakt/); assert.match(html, /Som utespelare/); assert.match(html, /Som målvakt/);
+  assert.match(html, /Matcher som utespelare/); assert.match(html, /Matcher som målvakt/);
+  assert.match(A.viewPlayer(gamma), /varalla|reserv/, "reservmatcher märks");
+  // Matchvyn, fliken Laget: DELTA bland målvakterna med sin assist, inte bland utespelarna
+  A.S.mtab = "lu";
+  const lu = A.viewMatch(matchByGid(A, 1002));
+  assert.match(lu, /0\+1 p · 10 utv\.min/);
+  assert.equal((lu.split("Målvakter")[0].match(/DELTA|Delta/g) || []).length, 0, "inte i utespelartabellen");
+  // Äldre sparad match utan rolluppgift: positionen avgör (GAMMA är målvakt)
+  delete matchByGid(A, 1001).gkd;
+  assert.equal(stat(A, 90).gdr, 2);
+  // CSV: målvakt utan protokollsiffror (reserv) följer med
+  const imp = A.parseImport(A.toCSV());
+  assert.equal(imp.warnings.length, 0, imp.warnings.join("\n"));
+  const im = imp.seasons[0].matches.find(m => m.gid === 1002), ip = nr => imp.seasons[0].players.find(p => p.nr === nr).id;
+  assert.ok(im.gkd.includes(ip(90)), "reserven");
+  assert.ok(im.gk.some(q => q.pid === ip(7)), "målvakten med siffror");
+});
+
+test("egen match: välj målvakt, insläppta och vinst från resultatet, flera målvakter delas inte", async () => {
+  const A = makeApp(baseData());
+  await A.tpSync(false);
+  const alfa = byNr(A, 5)[0], gamma = byNr(A, 90)[0], delta = byNr(A, 7)[0];
+  A.click({ a: "m-new" });
+  [alfa, gamma, delta].forEach(p => A.click({ a: "mf-tog", id: p.id }));
+  assert.deepEqual([...A.S.mform.gk], [gamma.id], "målvakten (MV) väljs direkt");
+  assert.match(A.viewMatches(), /Målvakt i matchen/);
+  A.click({ a: "mf-gk", id: delta.id });
+  A.S.mform.rf = "4"; A.S.mform.ra = "2";
+  A.click({ a: "mf-save" });
+  const m = A.cur().matches.find(x => !x.gid);
+  assert.deepEqual([...m.gkd].sort(), [gamma.id, delta.id].sort());
+  const ms = [m];
+  assert.deepEqual([stat(A, 7, ms).gdr, stat(A, 7, ms).ggp, stat(A, 7, ms).gga, stat(A, 7, ms).gw], [1, 1, 0, 0], "två målvakter: bara matchen räknas");
+  assert.equal(stat(A, 7, ms).gp, 0);
+  // Bara DELTA i mål: 2 insläppta och vinsten
+  A.click({ a: "m-open", id: m.id });
+  A.click({ a: "mf-edit" });
+  A.click({ a: "mf-gk", id: gamma.id });
+  A.click({ a: "mf-save" });
+  assert.deepEqual([stat(A, 7, ms).ggp, stat(A, 7, ms).gga, stat(A, 7, ms).gw, stat(A, 7, ms).pct], [1, 2, 1, -1], "räddningsprocent saknas utan räddningar");
+  assert.deepEqual([stat(A, 90, ms).gp, stat(A, 90, ms).gdr], [1, 0], "GAMMA var utespelare i den här matchen");
+  const imp = A.parseImport(A.toCSV());
+  assert.equal(imp.warnings.length, 0, imp.warnings.join("\n"));
+  const im = imp.seasons[0].matches.find(x => !x.gid);
+  assert.deepEqual([...im.gkd], [imp.seasons[0].players.find(p => p.nr === 7).id]);
 });
 
 test("serie med resultat men utan protokoll (U11–U12): officiellt resultat, tabell och förklaring", async () => {
@@ -817,6 +892,49 @@ test("karriär: registret i Workern används för de säsonger det täcker, rest
   assert.match(A.viewScout(A.scoutInfo(501)), /2 säsonger från registret/);
 });
 
+test("karriär: målvaktsstatistik från målvaktslistan (eget ID, spelaren i LinkID), båda rollerna", async () => {
+  const d = statsData();
+  const A0 = makeApp(d), now = A0.tpSeasonNow();
+  const gkCalls = [];
+  const lid = pid => "12345678" + pid + "87654321";
+  d.tp = {
+    career: () => ({
+      rows: [
+        // now-1: bara målvakt (matcher = matcher som målvakt). now-2: 20 matcher, varav 8 som målvakt.
+        { season: now - 1, ssid: 77, tid: 7, team: "Annat lag", gp: 12, g: 0, a: 1, u: 2, yob: now - 14, sn: "U14 lohko 2" },
+        { season: now - 2, ssid: 66, tid: 7, team: "Annat lag", gp: 20, g: 3, a: 5, u: 4, yob: now - 14, sn: "U13 lohko 1" },
+      ],
+      seasons: [{ season: now - 1, done: 1, at: 1 }, { season: now - 2, done: 1, at: 2 }],
+    }),
+    "helpers/getlevels": () => [{ LevelID: 1, LevelName: "U14 AA" }],
+    "helpers/getdistricts": () => [{ DistrictID: 9 }],
+    "serie/helpers/getsubseries": () => [{ subSerieId: 1, subSerieName: "Egen serie" }],
+    "helpers/getplayers": q => (q.pid ? { Players: d.players.filter(p => String(p.PlayerID) === q.pid) } : { Players: d.players }),
+    "helpers/getgoalkeepers": q => {
+      gkCalls.push(q.subSerieId + ":" + q.pid + ":" + q["filters[SortedBy]"] + ":" + q.levelid);
+      const all = { 77: [{ PlayerID: 9001, LinkID: lid(501), TeamID: 7, GoalieGames: 12, GoaliePlayedGames: 10, GoalieGoalsAgainst: 20, GoalieSaves: 180 }],
+        66: [{ PlayerID: 9001, LinkID: lid(501), TeamID: 7, GoalieGames: 8, GoaliePlayedGames: 6, GoalieGoalsAgainst: 10, GoalieSaves: 90 }, { PlayerID: 9002, LinkID: lid(502), TeamID: 7, GoalieGames: 9 }] }[q.subSerieId] || [];
+      return { Players: all };
+    },
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  A.S.carScope = "all";
+  await A.careerLoad(501);
+  const car = A.SC[501].car;
+  assert.deepEqual(plain(gkCalls.sort()), ["1:501:GoalieGames:-1", "66:501:GoalieGames:-1", "77:501:GoalieGames:-1"]);
+  assert.deepEqual(plain(car.rows.filter(r => r.gg).map(r => [r.ssid, r.gg, r.gpl, r.gga, r.gsv])), [[77, 12, 10, 20, 180], [66, 8, 6, 10, 90]]);
+  const html = A.viewScout(A.scoutInfo(501));
+  assert.match(html, /Som målvakt/); assert.match(html, /Som utespelare/);
+  assert.match(html, /90,0/, "räddningsprocent 180/(180+20)");
+  assert.match(html, /<td>12<\/td><td>3<\/td><td>5<\/td><td class="b">8<\/td>/, "utespelare now-2: 20 − 8 = 12 matcher");
+  assert.match(html, /delar inte upp mål, assist och utvisningar per roll/);
+  // Andra gången: tidigare säsonger frågas inte igen, pågående säsong alltid
+  gkCalls.length = 0;
+  await A.careerLoad(501);
+  assert.deepEqual(plain(gkCalls), ["1:501:GoalieGames:-1"]);
+});
+
 test("karriär: närområdet = serier där klubbarna i spelarens serie spelar, hela landet går att välja", async () => {
   const d = statsData();
   const A0 = makeApp(d), now = A0.tpSeasonNow(), yob = now - 13;
@@ -848,7 +966,7 @@ test("karriär: närområdet = serier där klubbarna i spelarens serie spelar, h
 test("karriär: registret visas direkt när spelaren öppnas, knappen söker bara saknade säsonger", async () => {
   const d = statsData();
   const A0 = makeApp(d), now = A0.tpSeasonNow(), yob = now - 14;
-  let reg = 0, direct = 0;
+  let reg = 0, direct = 0, gk = 0;
   const regRows = [
     { season: now, ssid: 1, tid: 7, team: "Lag", gp: 5, g: 4, a: 1, u: 0, yob, sn: "U14" },
     { season: now - 1, ssid: 77, tid: 7, team: "Annat lag", gp: 20, g: 9, a: 4, u: 6, yob, sn: "U13 lohko 2" },
@@ -857,6 +975,8 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   d.tp = {
     career: () => { reg++; return { rows: regRows, seasons }; },
     "helpers/getlevels": () => { direct++; return []; },
+    // målvaktslistan (litet anrop per serie) hämtas i bakgrunden, bara en gång per serie
+    "helpers/getgoalkeepers": q => { gk++; return { Players: q.subSerieId === "77" ? [{ PlayerID: 9, LinkID: "12345678" + "501" + "87654321", TeamID: 7, GoalieGames: 20, GoaliePlayedGames: 18, GoalieGoalsAgainst: 40, GoalieSaves: 400 }] : [] }; },
   };
   const A = makeApp(d);
   await A.tpSync(false);
@@ -868,8 +988,11 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   const c = A.SC[501].car;
   assert.deepEqual(plain(c.rows.map(r => [r.season, r.ssid])), [[now, 1], [now - 1, 77]]);
   assert.equal(c.y, yob);
+  assert.equal(gk, 2);
+  assert.deepEqual(plain(c.rows.map(r => [r.gq, r.gg])), [[1, 0], [1, 20]]);
   let h = A.viewScout(x());
   assert.match(h, /U13 lohko 2/);
+  assert.match(h, /Som målvakt/, "ren målvakt den säsongen (20 av 20 matcher)");
   assert.match(h, /Sök saknade säsonger \(1\)/, "åldern 12 (now-2) saknas");
   assert.match(h, new RegExp("Saknas i registret: " + (now - 3) + "–" + String(now - 2).slice(2)));
   // samma besök: inget nytt anrop
@@ -880,6 +1003,7 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   seasons = seasons.concat([{ season: now - 2, done: 1, at: 5 }]);
   delete A.REG[501];
   await A.careerReg(501);
+  assert.equal(gk, 2, "målvaktssiffrorna behålls när registret läses igen");
   h = A.viewScout(x());
   assert.match(h, /Alla säsonger finns i registret/);
   assert.doesNotMatch(h, /data-a="car-load"/);

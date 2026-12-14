@@ -58,3 +58,11 @@ test("worker: karriärsökning (?pid=) svarar bara med spelarens rader och skick
   const all = await call("helpers/getplayers?season=2024&subSerieId=3");
   assert.equal((await all.json()).Players.length, 2, "utan pid skickas hela svaret");
 });
+
+test("worker: målvaktslistan filtreras på spelar-ID i LinkID (målvaktslistan har ett eget PlayerID)", async () => {
+  const body = JSON.stringify({ Players: [{ PlayerID: 59, LinkID: "12345678" + "40000007" + "87654321", GoalieSaves: 30 }, { PlayerID: 60, LinkID: "11111111" + "40000008" + "22222222", GoalieSaves: 9 }] });
+  const { call, upstream } = setup(body);
+  const r = await call("helpers/getgoalkeepers?season=2024&subSerieId=3&type=0&teamid=0&nop=9999&levelid=-1&filters%5BSortedBy%5D=GoalieGames&pid=40000007");
+  assert.deepEqual((await r.json()).Players.map(p => p.GoalieSaves), [30]);
+  assert.ok(!upstream[0].includes("pid="), "pid skickas inte vidare");
+});
