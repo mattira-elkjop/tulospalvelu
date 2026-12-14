@@ -1078,7 +1078,8 @@ test("nästa match: tabell, form och tidigare möten, och matchen i siffror", as
   assert.match(h, /Placering/);
   assert.match(h, /class="frm"/);
   assert.match(h, /Mot Borta den här säsongen/);
-  assert.match(h, /<b>1–1–0<\/b>/);
+  assert.match(h, /class="hsc">3<i>–<\/i>2<small>mål totalt/);
+  assert.match(h, /Hem: 1 vinst, 1 oavgjorda, 0 förluster/);
 });
 
 test("förbered matchen: insikter och statistik mot motståndaren", async () => {
@@ -1088,7 +1089,7 @@ test("förbered matchen: insikter och statistik mot motståndaren", async () => 
   assert.match(A.previewCard(g, true), /data-a="up-open"[^>]*>Förbered matchen/);
   const h = A.previewCard(g, false, true);
   assert.match(h, /Inför matchen/);
-  assert.match(h, /Hittills mot Borta: 1–1–0 \(V–O–F\), mål 3–2\./);
+  assert.match(h, /Hittills mot Borta: 1 vinst, 1 oavgjorda, 0 förluster\. Mål Hem 3, Borta 2\./);
   assert.match(h, /Mot Borta i år/);
   A.setLang("fi");
   assert.match(A.previewCard(g, false, true), /Ennen ottelua/);

@@ -1521,12 +1521,14 @@ function meetings(opp){
   const R={w:0,t:0,l:0,gf:0,ga:0};ms.forEach(m=>{const [f,a]=score(m);R[f>a?"w":f<a?"l":"t"]++;R.gf+=f;R.ga+=a});
   return {ms,R};
 }
+const recTxt=R=>T(`${R.w} ${R.w===1?"vinst":"vinster"}, ${R.t} oavgjorda, ${R.l} ${R.l===1?"förlust":"förluster"}`,`${R.w} ${R.w===1?"voitto":"voittoa"}, ${R.t} tasapeliä, ${R.l} ${R.l===1?"tappio":"tappiota"}`);
 function h2hCard(opp,curId,max){
-  const {ms,R}=meetings(opp);
+  const {ms,R}=meetings(opp),us=ownName(cur());
   const other=ms.filter(m=>m.id!==curId);
   if(!other.length)return "";
   return `<div class="card"><h2>${T("Mot","Vastaan")} ${esc(opp)} ${T("den här säsongen","tällä kaudella")}</h2>
-    <p class="h2hsum"><b>${R.w}–${R.t}–${R.l}</b> <span class="mu">${T("V–O–F","V–T–H")}</span> · <b>${R.gf}–${R.ga}</b> <span class="mu">${T("mål","maalit")}</span></p>
+    <div class="h2hsum"><span>${logo(us,"s")}<b>${esc(us)}</b></span><b class="hsc">${R.gf}<i>–</i>${R.ga}<small>${T("mål totalt","maalit yhteensä")}</small></b><span><b>${esc(opp)}</b>${logo(opp,"s")}</span></div>
+    <p class="h2hrec">${esc(us)}: ${recTxt(R)}</p>
     <div class="list flat">${other.slice(0,max||5).map(gameRow).join("")}</div>${other.length>(max||5)?`<p class="note" style="margin:8px 0 0">${T(`+ ${other.length-(max||5)} tidigare möten under Matcher`,`+ ${other.length-(max||5)} aiempaa ottelua kohdassa Ottelut`)}</p>`:""}</div>`;
 }
 /* Nästa match / matchdag: lag, tid, plats, tabell, form och tidigare möten. Samma kort öppnas från spelschemat. */
@@ -1567,7 +1569,7 @@ function maxPer(per,k){
 }
 function prepInsights(opp,R,A){
   const s=cur(),out=[],pct=(a,b)=>b?Math.round(a/b*100)+" %":"–";
-  if(R.gp)out.push(T(`Hittills mot ${opp}: ${R.w}–${R.t}–${R.l} (V–O–F), mål ${R.gf}–${R.ga}.`,`Tähän asti vastaan ${opp}: ${R.w}–${R.t}–${R.l} (V–T–H), maalit ${R.gf}–${R.ga}.`));
+  if(R.gp){const us=ownName(s);out.push(T(`Hittills mot ${opp}: ${recTxt(R)}. Mål ${us} ${R.gf}, ${opp} ${R.ga}.`,`Tähän asti vastaan ${opp}: ${recTxt(R)}. Maalit ${us} ${R.gf}, ${opp} ${R.ga}.`))}
   else out.push(T(`Första mötet med ${opp} den här säsongen.`,`Ensimmäinen kohtaaminen ${opp}:n kanssa tällä kaudella.`));
   /* perioder mot motståndaren, sedan hela säsongen */
   const ga=maxPer(R.per,"a"),gf=maxPer(R.per,"f");

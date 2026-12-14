@@ -316,7 +316,14 @@ table.car tr.tot td{font-weight:700;border-top:1px solid var(--line)}
 .ins{margin:0;padding:0 0 0 18px;display:grid;gap:8px;font-size:14px;line-height:1.35}
 .ins li::marker{color:var(--accent)}
 .sec2{font:700 12px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:16px 0 10px}
-.h2hsum{margin:0 0 8px;font-size:14px}
+.h2hsum{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:2px 0 6px;font-size:14px}
+.h2hsum span{display:flex;align-items:center;gap:6px;min-width:0}
+.h2hsum span:last-child{justify-content:flex-end}
+.h2hsum .hsc{font:700 24px/1 var(--font-d);font-variant-numeric:tabular-nums}
+.h2hsum .hsc{text-align:center}
+.h2hsum .hsc i{font-style:normal;color:var(--muted);margin:0 4px}
+.h2hsum .hsc small{display:block;font:500 11px var(--font-b);color:var(--muted);margin-top:3px}
+.h2hrec{margin:0 0 10px;font-size:13px;color:var(--muted);text-align:center}
 .list.flat{border:0;border-top:1px solid var(--line2);border-radius:0;margin:0 -14px -14px;background:transparent}
 
 /* nyckeltal, form, poängkurva */
@@ -1925,12 +1932,14 @@ function meetings(opp){
   const R={w:0,t:0,l:0,gf:0,ga:0};ms.forEach(m=>{const [f,a]=score(m);R[f>a?"w":f<a?"l":"t"]++;R.gf+=f;R.ga+=a});
   return {ms,R};
 }
+const recTxt=R=>T(`${R.w} ${R.w===1?"vinst":"vinster"}, ${R.t} oavgjorda, ${R.l} ${R.l===1?"förlust":"förluster"}`,`${R.w} ${R.w===1?"voitto":"voittoa"}, ${R.t} tasapeliä, ${R.l} ${R.l===1?"tappio":"tappiota"}`);
 function h2hCard(opp,curId,max){
-  const {ms,R}=meetings(opp);
+  const {ms,R}=meetings(opp),us=ownName(cur());
   const other=ms.filter(m=>m.id!==curId);
   if(!other.length)return "";
   return `<div class="card"><h2>${T("Mot","Vastaan")} ${esc(opp)} ${T("den här säsongen","tällä kaudella")}</h2>
-    <p class="h2hsum"><b>${R.w}–${R.t}–${R.l}</b> <span class="mu">${T("V–O–F","V–T–H")}</span> · <b>${R.gf}–${R.ga}</b> <span class="mu">${T("mål","maalit")}</span></p>
+    <div class="h2hsum"><span>${logo(us,"s")}<b>${esc(us)}</b></span><b class="hsc">${R.gf}<i>–</i>${R.ga}<small>${T("mål totalt","maalit yhteensä")}</small></b><span><b>${esc(opp)}</b>${logo(opp,"s")}</span></div>
+    <p class="h2hrec">${esc(us)}: ${recTxt(R)}</p>
     <div class="list flat">${other.slice(0,max||5).map(gameRow).join("")}</div>${other.length>(max||5)?`<p class="note" style="margin:8px 0 0">${T(`+ ${other.length-(max||5)} tidigare möten under Matcher`,`+ ${other.length-(max||5)} aiempaa ottelua kohdassa Ottelut`)}</p>`:""}</div>`;
 }
 /* Nästa match / matchdag: lag, tid, plats, tabell, form och tidigare möten. Samma kort öppnas från spelschemat. */
@@ -1971,7 +1980,7 @@ function maxPer(per,k){
 }
 function prepInsights(opp,R,A){
   const s=cur(),out=[],pct=(a,b)=>b?Math.round(a/b*100)+" %":"–";
-  if(R.gp)out.push(T(`Hittills mot ${opp}: ${R.w}–${R.t}–${R.l} (V–O–F), mål ${R.gf}–${R.ga}.`,`Tähän asti vastaan ${opp}: ${R.w}–${R.t}–${R.l} (V–T–H), maalit ${R.gf}–${R.ga}.`));
+  if(R.gp){const us=ownName(s);out.push(T(`Hittills mot ${opp}: ${recTxt(R)}. Mål ${us} ${R.gf}, ${opp} ${R.ga}.`,`Tähän asti vastaan ${opp}: ${recTxt(R)}. Maalit ${us} ${R.gf}, ${opp} ${R.ga}.`))}
   else out.push(T(`Första mötet med ${opp} den här säsongen.`,`Ensimmäinen kohtaaminen ${opp}:n kanssa tällä kaudella.`));
   /* perioder mot motståndaren, sedan hela säsongen */
   const ga=maxPer(R.per,"a"),gf=maxPer(R.per,"f");
@@ -2326,7 +2335,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="b6a7f7059a3c";
+const APP_V="30e23a2c2959";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
