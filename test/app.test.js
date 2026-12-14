@@ -234,7 +234,7 @@ test("finska och svenska", async () => {
   await A.tpSync(false);
   assert.equal(A.T("a", "b"), "b");
   assert.match(A.viewLista(), /Pistepörssi/);
-  assert.match(A.viewMatches(), /Hae ottelut/);
+  assert.match(A.viewMatches(), /Pelatut ottelut/);
   A.setLang("sv");
   assert.match(A.viewLista(), /Poängliga/);
 });
@@ -468,7 +468,7 @@ test("matchvyn: tidslinje med tider, båda lagen, måltyp, utvisning och statist
   assert.match(html, /1\. perioden/);
   assert.match(html, /Powerplay/);
   assert.match(html, /#5 Testi Alfa/);
-  assert.match(html, /class="tn th">Hem<small class="our">Vårt lag<\/small><\/div><div class="msc">2<span>–<\/span>1/, "rubrik med lagen och resultatet");
+  assert.match(html, /class="tn th">.*?<span>Hem<\/span><\/div><div class="msc">2<span>–<\/span>1<\/div><div class="tn ta">.*?<span>Borta<\/span>/, "rubrik med lagen och resultatet");
   assert.match(html, /class="tl h own"/, "hemmalagets händelser markerade");
   A.S.mtab = "st"; html = A.viewMatch(m);
   assert.match(html, /Målvakter|Ingen statistik/);
@@ -510,7 +510,7 @@ test("situationsfilter: powerplay och boxplay i utespelarlistan", async () => {
   let html = A.viewLista();
   assert.match(html, /Powerplay/);
   assert.doesNotMatch(html, />Utv<|>RM</, "ingen kolumn för utvisningar i powerplay-läget");
-  assert.match(html, /1 mål i powerplay/);
+  assert.match(html, /<b>1<\/b> mål i powerplay/);
   A.S.fsit = "sh";
   rows = A.leaderboard().filter(r => r.pts > 0).map(r => [r.p.nr, r.g]);
   assert.deepEqual(plain(rows), [[7, 1]]);
@@ -693,13 +693,13 @@ test("tillbaka från en match som öppnats från spelarsidan går till spelarsid
   A.S.tab = "spel"; A.S.pid = p.id;
   A.click({ a: "pm-open", id: m.id });
   assert.equal(A.S.tab, "matcher"); assert.equal(A.S.mid, m.id); assert.equal(A.S.pid, null);
-  assert.match(A.viewMatch(m), new RegExp("← " + p.name));
+  assert.match(A.viewMatch(m), new RegExp('data-a="m-back">.*' + p.name + "</button>"));
   A.click({ a: "m-back" });
   assert.equal(A.S.tab, "spel"); assert.equal(A.S.pid, p.id, "tillbaka på spelarsidan"); assert.equal(A.S.mid, null);
   // öppnad från matchlistan: tillbaka till listan
   A.click({ a: "tab", v: "matcher" });
   A.click({ a: "m-open", id: m.id });
-  assert.match(A.viewMatch(m), /← Alla matcher/);
+  assert.match(A.viewMatch(m), /data-a="m-back">.*Alla matcher<\/button>/);
   A.click({ a: "m-back" });
   assert.equal(A.S.tab, "matcher"); assert.equal(A.S.mid, null); assert.equal(A.S.pid, null);
 });
@@ -777,10 +777,10 @@ test("följa spelare: från serielistan, sök bland hämtade serier, sparas bara
   // pågående säsong från lagets matchprotokoll i appen (registret saknar U13 under säsongen)
   const ownRows = A.ownCareerRows(1);
   assert.deepEqual(plain(ownRows.map(r => [r.season, r.gp, r.g, r.a, r.own])), [[A.cur().tp.season, 2, 1, 0, true]]);
-  assert.match(A.viewPlayer(own), /från matchprotokollen i appen[\s\S]*<td>2<\/td><td>1<\/td><td>0<\/td>/);
+  assert.match(A.viewPlayer(own), /data-src="app"[\s\S]*<td>2<\/td><td>1<\/td><td>0<\/td>/, "raden räknad ur appens protokoll");
   // finns serien redan i karriären (registret) vinner den raden
   A.SC[1] = { car: { at: 1, y: 2014, rows: [{ season: A.cur().tp.season, ssid: A.cur().tp.ssid, sn: "Reg", t: "MIF", tid: 1, gp: 9, g: 9, a: 9, u: 0 }], done: [], doneNear: [] } };
-  assert.doesNotMatch(A.viewPlayer(own), /från matchprotokollen i appen/);
+  assert.doesNotMatch(A.viewPlayer(own), /data-src="app"/);
   delete A.SC[1];
   // följ motståndarlaget: blir ett nytt lag
   const n = A.D.seasons.length;
@@ -897,7 +897,7 @@ test("karriär: registret i Workern används för de säsonger det täcker, rest
   assert.deepEqual(plain(car.rows.map(r => [r.season, r.ssid, r.g])), [[now, 1, 4], [now - 1, 77, 9], [now - 2, 66, 5]], "ofärdig säsong i registret används inte");
   assert.equal(car.y, now - 14, "födelseåret från registret");
   assert.equal(car.reg.n, 2);
-  assert.match(A.viewScout(A.scoutInfo(501)), /2 säsonger från registret/);
+  assert.match(A.viewScout(A.scoutInfo(501)), new RegExp("<td>" + (now - 2) + "–" + String(now - 1).slice(2) + "</td>"), "registrets säsong visas i karriären");
 });
 
 test("karriär: målvaktsstatistik från målvaktslistan (eget ID, spelaren i LinkID), båda rollerna", async () => {
@@ -968,7 +968,7 @@ test("karriär: närområdet = serier där klubbarna i spelarens serie spelar, h
   assert.equal(A.S.carScope, "all");
   await A.careerLoad(501);
   assert.deepEqual(plain(got.sort()), [`${now - 1}:3`, `${now - 1}:4`, `${now}:1`, `${now}:2`]);
-  assert.match(A.viewScout(A.scoutInfo(501)), /id="car-scope"[\s\S]*Hela landet/);
+  assert.match(A.viewScout(A.scoutInfo(501)), /id="car-scope"[\s\S]*hela landet/);
 });
 
 test("karriär: registret visas direkt när spelaren öppnas, knappen söker bara saknade säsonger", async () => {
@@ -1002,7 +1002,7 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   assert.match(h, /U13 lohko 2/);
   assert.match(h, /Som målvakt/, "ren målvakt den säsongen (20 av 20 matcher)");
   assert.match(h, /Sök saknade säsonger \(1\)/, "åldern 12 (now-2) saknas");
-  assert.match(h, new RegExp("Saknas i registret: " + (now - 3) + "–" + String(now - 2).slice(2)));
+  assert.match(h, new RegExp("Saknas: " + (now - 3) + "–" + String(now - 2).slice(2)));
   // samma besök: inget nytt anrop
   await A.careerReg(501);
   assert.equal(reg, 1);
@@ -1013,7 +1013,7 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   await A.careerReg(501);
   assert.equal(gk, 2, "målvaktssiffrorna behålls när registret läses igen");
   h = A.viewScout(x());
-  assert.match(h, /Alla säsonger finns i registret/);
+  assert.doesNotMatch(h, /Saknas:/, "inga säsonger saknas");
   assert.doesNotMatch(h, /data-a="car-load"/);
 });
 
@@ -1036,6 +1036,6 @@ test("karriär: rader ur protokollen från registret har målvaktssiffror, målv
   await A.careerLoad(501);
   assert.equal(gkCalls, 0, "målvaktslistan hämtas inte för rader ur protokollen");
   const h = A.viewScout(A.scoutInfo(501));
-  assert.match(h, /räknat ur matchprotokollen/);
+  assert.match(h, /data-src="p"/, "raden räknad ur protokollen i registret");
   assert.match(h, /Som målvakt/);
 });
