@@ -12,7 +12,7 @@ const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,
- careerLoad,careerReg,REG,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
+ careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -774,6 +774,14 @@ test("följa spelare: från serielistan, sök bland hämtade serier, sparas bara
   await A.careerReg(1);
   assert.equal(A.REG[1], "none", "inget register (fejkad tulospalvelu)");
   assert.match(A.viewPlayer(own), /Hämta karriären[\s\S]*Hämta klipp/);
+  // pågående säsong från lagets matchprotokoll i appen (registret saknar U13 under säsongen)
+  const ownRows = A.ownCareerRows(1);
+  assert.deepEqual(plain(ownRows.map(r => [r.season, r.gp, r.g, r.a, r.own])), [[A.cur().tp.season, 2, 1, 0, true]]);
+  assert.match(A.viewPlayer(own), /från matchprotokollen i appen[\s\S]*<td>2<\/td><td>1<\/td><td>0<\/td>/);
+  // finns serien redan i karriären (registret) vinner den raden
+  A.SC[1] = { car: { at: 1, y: 2014, rows: [{ season: A.cur().tp.season, ssid: A.cur().tp.ssid, sn: "Reg", t: "MIF", tid: 1, gp: 9, g: 9, a: 9, u: 0 }], done: [], doneNear: [] } };
+  assert.doesNotMatch(A.viewPlayer(own), /från matchprotokollen i appen/);
+  delete A.SC[1];
   // följ motståndarlaget: blir ett nytt lag
   const n = A.D.seasons.length;
   A.click({ a: "fp-open", id: "501" });

@@ -1864,6 +1864,34 @@ async function clipsLoad(id){
   toast(err&&!list.length?err:T(`${list.length} klipp i ${nG} matcher.`,`${list.length} klippiä ${nG} ottelusta.`));
   render(true);
 }
+/* Karriärrader från lagen i appen: seriematcher från tulospalvelu (med protokoll) där spelaren
+   (tulospalvelus PlayerID = tpid) spelade. Behövs för serier som inte publicerar spelarstatistik
+   (U13 under säsongen), där registret saknar rader. Sparas inte, räknas vid visning. */
+function ownCareerRows(id){
+  const out=[];
+  D.seasons.forEach(s=>{
+    if(!s.tp)return;
+    const p=s.players.find(q=>q.tpid===id);if(!p)return;
+    const ms=s.matches.filter(m=>m.gid&&m.type==="serie"&&uniq(m.players).includes(p.id));
+    if(!ms.length)return;
+    const ids=new Set(ms.map(m=>m.id));
+    const g=s.goals.filter(x=>ids.has(x.mid)&&!x.so&&x.scorer===p.id).length;
+    const a=s.goals.filter(x=>ids.has(x.mid)&&!x.so&&(x.a1===p.id||x.a2===p.id)).length;
+    const u=s.pens.filter(x=>ids.has(x.mid)&&x.pid===p.id).reduce((t,x)=>t+(Number(x.min)||0),0);
+    /* Som serielistan: gp = alla matcher, mål/assist/utvisningar totalt. Målvaktsfälten som målvaktslistan:
+       gg = matcher som målvakt (roleIn), gpl = i mål, gga/gsv från protokollen. */
+    const gkm=ms.filter(m=>roleIn(m,p)==="MV"),gks=ms.flatMap(m=>(m.gk||[]).filter(q=>q.pid===p.id));
+    out.push({season:s.tp.season,ssid:s.tp.ssid,sn:s.serie,t:s.tp.abbr||s.lag,tid:s.tp.tid,gp:ms.length,g,a,u,own:true,
+      gq:1,gg:gkm.length,gpl:new Set(ms.filter(m=>(m.gk||[]).some(q=>q.pid===p.id)).map(m=>m.id)).size,gga:gks.reduce((t,q)=>t+(q.ga||0),0),gsv:gks.reduce((t,q)=>t+(q.sv||0),0)});
+  });
+  return out;
+}
+/* Sparad karriär + egna rader för serier som karriären saknar */
+function careerRows(id,c){
+  const rows=c?c.rows.slice():[];
+  ownCareerRows(id).forEach(o=>{if(!rows.some(r=>r.season===o.season&&r.ssid===o.ssid))rows.push(o)});
+  return rows.sort((a,b)=>b.season-a.season||b.gp-a.gp);
+}
 function careerCard(x){
   if(!REG[x.id])setTimeout(()=>careerReg(x.id),0);
   const c=SC[x.id]&&SC[x.id].car,busy=S.car&&S.car.id===x.id,miss=carMissing(x,c),regBusy=REG[x.id]==="busy"||!REG[x.id];
@@ -1872,14 +1900,14 @@ function careerCard(x){
     :regBusy&&!c?`<p class="note"><b>${T("Hämtar från registret…","Haetaan rekisteristä…")}</b></p>`
     :c&&c.reg&&miss&&!miss.length?""
     :`<div class="ctrls"><label>${T("Sök direkt i","Hae suoraan")} ${selEl("car-scope",CAR_SCOPES(),S.carScope==="all"?"all":"near")}</label><button class="btn${c&&!(miss&&miss.length)?"":" primary"}" data-a="car-load" data-id="${esc(x.id)}" ${S.car?"disabled":""}>${lbl}</button></div>`;
-  let body="";
-  if(c&&c.rows.length){
+  let body="";const rows=careerRows(x.id,c);
+  if(rows.length){
     /* Utespelare: matcher minus matcherna som målvakt. Mål, assist och utvisningar kan tulospalvelu inte
        dela upp per roll: har spelaren inga matcher som utespelare i serien hör de till målvakten. */
-    const R=c.rows.map(r=>{const gg=r.gg||0,sgp=Math.max(0,r.gp-gg),only=gg>0&&sgp===0;return {...r,gg,sgp,only}});
+    const R=rows.map(r=>{const gg=r.gg||0,sgp=Math.max(0,r.gp-gg),only=gg>0&&sgp===0;return {...r,gg,sgp,only}});
     const skr=R.filter(r=>!r.only),gkr=R.filter(r=>r.gg>0),mixed=gkr.some(r=>!r.only);
     const sum=(L,f)=>L.reduce((t,r)=>t+(f(r)||0),0);
-    const name=r=>`<b>${esc(r.t)}</b><br><small class="mu">${esc(r.sn)}</small>`;
+    const name=r=>`<b>${esc(r.t)}</b><br><small class="mu">${esc(r.sn)}${r.own?" · "+T("från matchprotokollen i appen","sovelluksen pöytäkirjoista"):""}</small>`;
     const tr=(a,b,r,cls)=>`<tr${cls?` class="${cls}"`:""}><td>${a}</td><td>${b}</td><td>${r.gp}</td><td>${r.g}</td><td>${r.a}</td><td class="b">${r.g+r.a}</td><td>${r.u}</td></tr>`;
     const sk=skr.length?`${gkr.length?`<h3 class="sec">${T("Som utespelare","Kenttäpelaajana")}</h3>`:""}<table class="pt car"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Lag och serie","Joukkue ja sarja")}</th><th>${T("M","O")}</th><th>${T("Mål","M")}</th><th>${T("Ass","S")}</th><th>P</th><th>${T("Utv","RM")}</th></tr></thead><tbody>
       ${skr.map(r=>tr(seasonTxt(r.season)+(r.gg?" *":""),name(r),{...r,gp:r.sgp})).join("")}${skr.length>1?tr(T("Totalt","Yhteensä"),"",{gp:sum(skr,r=>r.sgp),g:sum(skr,r=>r.g),a:sum(skr,r=>r.a),u:sum(skr,r=>r.u)},"tot"):""}</tbody></table>`:"";
