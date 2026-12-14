@@ -21,9 +21,12 @@ src/filapp/Lagets_poangliga.html  HTML + CSS, app.js klistras in av build.py
 src/filapp/build.py               python src/filapp/build.py
 test/app.test.js                  appens tester (app.js i en sandlåda mot fejkad tulospalvelu)
 test/worker.test.mjs              Workerns tester (fejkad KV och tulospalvelu)
+test/register.test.mjs            karriärregistret och det nattliga jobbet (D1 ersatt av node:sqlite)
 scripts/live-check.js             daglig kontroll mot riktiga tulospalvelu (GitHub Actions)
+scripts/crawl.mjs                 nattligt jobb som fyller karriärregistret (GitHub Actions)
 .github/workflows/test.yml         tester vid varje push + kontroll att index.html är byggd
 .github/workflows/live-check.yml   live-check varje måndag 04:15 UTC (mejl vid fel)
+.github/workflows/register.yml     karriärregistret varje natt 00:30 UTC (gör inget utan hemligheten INGEST_KEY)
 manifest.webmanifest, sw.js, icons/  installerbar app (PWA)
 wrangler.toml                     driftsättning av Workern från GitHub (Workers Builds)
 proxy/worker.js                   Cloudflare Worker-proxy (driftsatt, se nedan)
@@ -44,7 +47,7 @@ D = { v:2, last:ISO|null, changes:Number, seasons:[{
   tp:{season, ssid, tid, serieId},                       // koppling till tulospalvelu (saknas för manuella lag)
   tpAt, tpNext:[...], tpNores:Boolean, tpSkip:[GameID], tpLevel:"full"|"proto"|"res"|"sched",  // senast hämtat, nästa matcher, serie utan resultat, bortvalda matcher
   tpTable:{official, lines:[rank], rows:[{id?,name,gp,w,t,l,gf,ga,pts,rank}]},  // serietabell
-  tpSeries:[{id,n,t,tid,gp,g,a,u,pm}],                   // hela seriens spelare (bara om tulospalvelu publicerar dem)
+  tpSeries:[{id,n,t,tid,gp,g,a,u,pm,y}],                 // hela seriens spelare (bara om tulospalvelu publicerar dem), y = födelseår
   // tp.flags={stats,standings,winPoints}, tp.abbr = lagets förkortning i serien
   players:[{id, nr, name, pos:"UP"|"MV", tpid?, tpName?, hide?}],
   matches:[{id, date, opp, type:"serie"|"tr"|"cup", players:[pid], ts,
@@ -59,7 +62,17 @@ D = { v:2, last:ISO|null, changes:Number, seasons:[{
 }]}
 ```
 
-Inställningar för gränssnittet ligger i separata `lp_*`-nycklar (tab, stat, top, hide, ftype, fper, view, sown, sid, mid, lang, proxy). `changes` räknar bara egna ändringar (sådant som inte kan hämtas igen). `changed(false)` används för hämtad data.
+Inställningar för gränssnittet ligger i separata `lp_*`-nycklar (tab, stat, top, hide, ftype, fper, view, sown, sid, mid, lang, proxy, clipper, carscope).
+
+Följda spelare, karriärer och klipp ligger utanför lagdatan och följer inte med i CSV-filen:
+
+```js
+lp_follow = [{id, n, t, tid, season, ssid, sname, y}]   // id = tulospalvelus PlayerID, ögonblicksbild när spelaren följdes
+lp_scout  = {[PlayerID]: {
+  car?:   {at, y, done:[season], doneNear:[season], reg?:{n, at}, rows:[{season, ssid, sn, t, tid, gp, g, a, u}]},
+          // done = säsonger sökta i hela landet, doneNear = bara i närområdet (hämtas inte igen), reg = säsonger från registret
+  clips?: {at, per, n, nb, list:[{gid, s, d, o, k:"g"|"a"|"u", gt, sec}]}}}       // n matcher sökta, nb sända; gt = matchsekund, sec = videosekund
+``` `changes` räknar bara egna ändringar (sådant som inte kan hämtas igen). `changed(false)` används för hämtad data.
 
 ### Vad förbundet publicerar (`tpLevel`)
 
@@ -136,12 +149,20 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
 
 - **Laget** (vy i Lista, `teamStats`/`viewTeam`): V–O–F, mål, vinst%, form (senaste 5), hemma/borta, mål per period, powerplay% och boxplay%, skott och utvisningsminuter per match, största vinst och förlust. Filtren gäller. Powerplay-tillfällen = motståndarens utvisningar på 2/4/5 min, och samtidiga lika långa utvisningar tar ut varandra (ungefärligt). Rekordet stämmer med tabellen (U13, U20).
 - **Spelarsida** (`viewPlayer`, öppnas från raderna i Utespelare/Målvakter/Serien och från Spelare): nyckeltal, poäng per match, PP-poäng, placering i serien, poängsvit (nu/längsta), bästa match, poängkurva (SVG, en serie, tooltip per punkt) och match för match (tryck öppnar matchrapporten). Målvakter: i mål, vinster, rädd%, minuter.
+- **Följda spelare och scouting** (`viewScout`, `knownPlayers`, `careerLoad`, `clipsLoad`): alla rader i Serien går att trycka på (egna spelare öppnar spelarsidan, andra lags spelare scoutsidan, `S.fp`, tillbaka via `S.fpFrom`). Serien har också ett lagval (`S.steam`). Scoutsidan och den egna spelarsidan har ☆ Följ spelaren, Karriär och Klipp. Scoutsidan har också "Följ laget" (blir ett nytt lag i appen och hämtas). Under Spelare finns Följda spelare och ett namnsök bland alla spelare appen känner till (alla lag i hämtade serier, egna trupper, följda). Tulospalvelu har inget namnsök eller karriäranrop.
+  - **Spelar-ID:** tulospalvelus `PlayerID` (serielistan och truppen) = `PersonID` (laguppställningen per match) = `actionPlayer.extId`/`assistingPlayers[].extId` i Leijonat TV. Samma nummer alla säsonger (U18 SM 2027: 381 av 452 spelare fanns med samma ID i U16/U18 2026, U18-match: 42 av 42 mot Leijonat TV). `LinkID` byts per serie och kan inte användas.
+  - **Karriärregistret** (snabbvägen, svar på under en sekund): Workern har en D1-databas (`DB`, gratis) med alla juniorseriers spelarstatistik i hela landet, utan namn (spelar-ID, säsong, serie, lag, födelseår, siffror). `GET career?pid=` ger spelarens rader och vilka säsonger som är klara. Appen använder registret för klara säsonger och söker resten direkt. Utan databas svarar Workern 404 och appen söker allt direkt. Registret fylls av `scripts/crawl.mjs` (`register.yml`, varje natt, upp till 5,5 h): pågående säsong först (bara ändrade serier skrivs, fingeravtryck per serie), sedan tidigare säsonger bakåt (10 säsonger, nivåer U11–U20 och N). En säsong markeras klar när alla serier gått igenom, och klara tidigare säsonger hoppas över. Skrivningen går via `POST ingest` med hemligheten `INGEST_KEY` (header `x-ingest-key`). Jobbet stannar vid 90 000 skrivna rader per natt (D1 gratis: 100 000) och fortsätter nästa natt. Tulospalvelu svarar 403 till GitHubs servrar, så jobbet går via Workern. Loggen visar bara antal.
+  - **Närområdet:** säsonger som inte finns i registret söks direkt, som standard bara i närområdet (`S.carScope`, `lp_carscope`): serier där någon av klubbarna (`TeamAssociationId`) i spelarens nuvarande serie spelar, plus klubbar spelaren redan hittats i. Det kollas med seriens tabell (`getstandings`, litet svar) innan spelarstatistiken (stort svar) hämtas. Distrikten i tulospalvelu hjälper inte: alla juniornivåer har ett enda distrikt (SJL, hela förbundet), så regionen syns bara i klubbarna. Valet Hela landet söker alla serier (för spelare som flyttat).
+  - **Karriär (direktsökning):** säsong för säsong från pågående och bakåt (högst 10 säsonger, så länge åldern är minst 12). Ålder = säsong − födelseår (`Yob` i serielistan, annars från seriens namn, "U13" → säsong − 13). Nivåer vars namn börjar med U eller N och ett tal mellan åldern och åldern + 2 (spelar uppåt). Alla distrikt och alla serier på nivån, sedan `helpers/getplayers` med `pid` per serie. Workern svarar bara med spelarens rader. Spelare byter ofta klubb (testspelaren i U18 SM bytte mellan 2024 och 2027), så sökningen kan inte begränsas till klubben (därav närområdet med valet Hela landet). En säsong tar 65–85 serier. Säsonger som hämtats utan fel sparas i `done` och hämtas inte igen, pågående säsong hämtas alltid.
+  - **Begränsning:** tulospalvelu svarar 429 när anropen kommer för tätt. Gränsen verkar bero på hur tunga svaren är: ett 60-tal små serier gick igenom i full fart, men stora serier (U16/U18 SM, 400 kB) gav 429 efter 5–7 anrop även med 2,4 s mellanrum, och spärren varade ca 30 s (mätt 2026-12-14). `tpRetry`: full fart tills första 429, sedan 30 s paus och ett anrop per 2,5 s, upp till 12 försök per anrop. Första hämtningen kan ta flera minuter per säsong. Workerns cache gör att samma serie inte kostar något hos tulospalvelu igen (30 dagar för tidigare säsonger, en timme för pågående).
+  - **Klipp:** lagets spelade matcher i serien (`helpers/getgames`, och förra säsongens serier från karriären om valt), sedan sändning och händelser från Leijonat TV per match (två anrop). Händelser där spelarens ID är målskytt (`g`), assist (`a`) eller utvisad (`u`), videotid med samma `ltvTimes` som matchvyn. Tidsval: senaste 5 eller 10 matcherna, hela säsongen, säsongen och förra säsongen (kräver karriären). Leijonat TV:s `match-event` kan inte filtreras på spelare (`ext-player-id` ignoreras).
+  - Verifierat mot riktig data: en MIF-spelares 10 senaste matcher gav 4 klipp, vilket stämmer med protokollen (1 mål, 2 assist, 1 utvisning).
 - **Spelschema** (`scheduleCard`, `icsText`): alla kommande matcher (`s.tpNext`), kalenderfil (.ics, iCalendar med VTIMEZONE Europe/Helsinki, heldag när tid saknas) per match eller för hela schemat.
 
 ### Installerbar app och drift
 
 - **PWA**: `manifest.webmanifest`, `sw.js` (nätet först för appen, sparad kopia utan nät, anrop till Workern cachas aldrig), ikoner i `icons/`. Registreras bara över http(s), inte när HTML-filen öppnas som fil. `navigator.storage.persist()` begärs. Rutan "Appen på hemskärmen" under Data. Android är testat av användaren, iPhone inte (ingen enhet).
-- **Workern** driftsätts från GitHub via `wrangler.toml` när den kopplats till repot (Workers & Pages → tulospalvelu-proxy → Settings → Builds). KV-cache (`TP_CACHE`, KV-utrymmet `tulospalvelu-cache`, id i `wrangler.toml`) för versionerade protokoll och laguppställningar, 30 dagar.
+- **Workern** driftsätts från GitHub via `wrangler.toml` när den kopplats till repot (Workers & Pages → tulospalvelu-proxy → Settings → Builds). Den är en enda fil (`proxy/worker.js`), så att den också kan klistras in i Cloudflare-panelen. D1-databasen för karriärregistret läggs in i `wrangler.toml` (`[[d1_databases]]`, binding `DB`), annars tar `wrangler deploy` bort kopplingen. KV-cache (`TP_CACHE`, KV-utrymmet `tulospalvelu-cache`, id i `wrangler.toml`) för versionerade protokoll och laguppställningar, 30 dagar.
 - **CI**: `test.yml` (tester och byggkontroll) och `live-check.yml` (kontroll mot tulospalvelu varje måndag och när kontrollen ändras, via Workern eftersom tulospalvelu svarar 403 på direkta anrop från GitHubs servrar i USA, skriver bara antal). Testkommandot listar filerna uttryckligen (`node --test test/*.test.js test/*.test.mjs`), eftersom katalogargument beter sig olika mellan Node-versioner.
 
 ## tulospalvelu.leijonat.fi
@@ -158,8 +179,10 @@ Inget officiellt API, men öppna interna JSON-endpoints (GET, `accept: applicati
 | Matcher | `helpers/getgames` | `season, subSerieId, teamid, districtid=0, gamedays=3, dog=, levelid=-1, dwl=0` |
 | Protokoll | `gamereport/getgamereportdata` | `gameid, season` |
 | Laguppställning per match | `game/helpers/getsummary` | `gameid, season, subSerieId, gamelength` |
-| Seriens spelarstatistik | `helpers/getplayers` | `season, subSerieId, type=0, teamid=0, nop=9999` (tom om serien inte publicerar) |
+| Seriens spelarstatistik | `helpers/getplayers` | `season, subSerieId, type=0, teamid=0, nop=9999` (tom om serien inte publicerar). `teamid` filtrerar på lag (23 kB i stället för 380 kB). `pid` läses bara av Workern. |
 | Officiell tabell | `serie/helpers/getstandings` | `season, subSerieId` (poäng 0 om serien inte visar tabell) |
+
+Finns inte: spelarens karriär, namnsök, spelarstatistik utan `subSerieId` (500). Förbundets spelarkort (leijonat.fi/pelaajat?lkq=LinkID) är pausade och bakom Cloudflares robotskydd. `helpers/getextsearchgames` (klubbens alla matcher) använder andra match-ID:n än övriga anrop och kan inte kopplas till serier.
 
 **CORS:** tjänsten skickar inga CORS-headers. Därför går alla anrop via `proxy/worker.js`, **driftsatt på https://tulospalvelu-proxy.matti-rantakangas.workers.dev/** (konstanten `TP_DEFAULT_PROXY`). Workern släpper bara igenom endpointsen ovan. Den uppdateras inte automatiskt från repot: ändras `worker.js` måste den klistras in och driftsättas igen i Cloudflare-panelen. Användaren kan ange en annan proxy under Data → Anslutning (`lp_proxy`).
 
@@ -170,9 +193,9 @@ Leijonat TV körs på plattformen LiveArena Sports (site-id `FIHA`). Odokumenter
 | Syfte | Endpoint | Parametrar |
 |---|---|---|
 | Sändning för en tulospalvelu-match | `broadcast/` | `external-broadcast-id={GameID}, season, page-size` → lista med `id, extId, streamStart, start, end, competition, cancelled` |
-| Händelser | `match-event` | `broadcast-id, site-id=FIHA` → `eventType` (GOAL/PENALTY), `period, minutes, seconds, timeInSecs, timeStamp` (UTC), namn (används inte) |
+| Händelser | `match-event` | `broadcast-id, site-id=FIHA` → `eventType` (GOAL/PENALTY), `period, minutes, seconds, timeInSecs, timeStamp` (UTC), `actionPlayer`/`assistingPlayers` med `extId` = tulospalvelus PlayerID (namnen används inte) |
 
-Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. Spelaren läser `?t=` (sekunder) och startar där. Leijonat TV:s egen delningslänk har formen `/{lang}/game/{broadcastId}?t=`.
+Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. U18 SM: sändningar med händelser finns tillbaka till säsongen 2023–24. Spelaren läser `?t=` (sekunder) och startar där. Leijonat TV:s egen delningslänk har formen `/{lang}/game/{broadcastId}?t=`.
 
 ## Verifierat (2026-11-23)
 
@@ -182,6 +205,8 @@ Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. Sp
 - U20 SM-serien (Ässät): matcher, mål, assist, utvisningsminuter och +/- för alla 35 spelare stämmer exakt mot tulospalvelus serielista. Målvakter: matcher i mål, räddningar och insläppta stämmer exakt för alla tre mot `getgoalkeepers`. Målvaktsvinster = lagets vinster (U20 7, U13 4). Minuter per match: U13 45, U20 58–65 (målvakt ute i slutet, förlängning). MIF U13: den uträknade tabellen stämmer med matchsiffrorna.
 - Matchvy mot riktig data (MIF–Kraft 5–1): skott på mål stämmer (MIF 41 = Krafts 36 räddningar + 5 mål), Krafts målvaktsbyte vid 25:29 (2–0) delar insläppta 2 + 3. U11 (EVU Blue): 10 resultatmatcher, tabell med 24 lag. U10: 6 schemamatcher med förklaring. U20: "Efter straffläggning" och målvaktsbyten i tidslinjen.
 - Leijonat TV (2026-12-06): MIF–Kraft 21.11 fick ▶-länk på alla 11 mål och utvisningar (första målet 1:11 → videosekund 273), målvaktsbytet ingen. Testerna är nu 33. **Inte verifierat:** att videon träffar rätt (kräver prenumeration) och att Leijonat TV-appen tar emot `t=`.
+- Följda spelare, karriär och klipp (2026-12-14): följa, sök och scoutsida testade i webbläsaren mot riktig data, inga JS-fel. Klipp för en MIF-spelares 10 senaste matcher: 4 klipp, stämmer med protokollen. Karriären för samma spelare: säsongen 2026–27 gicks igenom (82 serier, inga rader, rätt eftersom U13 Valkoinen inte publicerar spelarstatistik). 2025–26 (106 serier) avbröts: efter tidigare tester spärrade tulospalvelu nästan varje anrop (ca 3 serier per minut). Testerna är nu 37 (varav 5 för Workern). **Inte verifierat:** karriären för en äldre spelare i hela sin längd, och Workerns `pid`-filter och cache i Cloudflare (Workern måste driftsättas på nytt, utan den fungerar appen men hämtar hela svaren).
+- Karriärregistret (2026-12-14): 42 tester (registrets SQL mot node:sqlite, inmatning med nyckel, ofärdig säsong används inte, jobbet skriver bara ändrade serier och hoppar över klara säsonger, inga namn i loggen, närområdet och Hela landet i appen). Jobbet mot riktiga tulospalvelu med lokal SQLite i stället för D1 (25 min, säsongen 2025–26): 27 juniornivåer, 260 serier, 235 hann sparas (66 000 rader, 15 000 spelare, 3 MB), ca 10 serier per minut, 7 gånger 429. En hel säsong tar alltså ca 30 min och 66 000 skrivna rader, så första fyllningen av 10 säsonger tar ca 8 nätter (skrivgränsen), sedan skrivs bara ändrade rader. Närområdet i appen, U18-spelare utan register: pågående säsong klar på 45 s (2 serier hittade), föregående säsong 47 serier i närområdet och ca 10 serier per minut på grund av 429. För SM-nivåer är närområdet nästan hela landet (klubbar från hela landet), så tidigare säsonger klarar inte två minuter utan registret. **Inte verifierat:** registret i Cloudflare (databasen är inte skapad ännu) och Actions-jobbet.
 - **Inte testat på riktiga telefoner.**
 
 ## Idéer som inte är gjorda

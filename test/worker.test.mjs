@@ -47,3 +47,14 @@ test("worker: tomma protokoll sparas inte", async () => {
   await new Promise(r => setTimeout(r, 0));
   assert.equal(store.size, 0);
 });
+
+test("worker: karriärsökning (?pid=) svarar bara med spelarens rader och skickar inte pid vidare", async () => {
+  const body = JSON.stringify({ Players: [{ PlayerID: 7, PlayerGoals: 3 }, { PlayerID: 8, PlayerGoals: 1 }] });
+  const { call, upstream } = setup(body);
+  const r = await call("helpers/getplayers?season=2024&subSerieId=3&type=0&teamid=0&nop=9999&lang=fi&pid=7");
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { Players: [{ PlayerID: 7, PlayerGoals: 3 }] });
+  assert.equal(upstream[0], "https://tulospalvelu.leijonat.fi/helpers/getplayers?season=2024&subSerieId=3&type=0&teamid=0&nop=9999&lang=fi");
+  const all = await call("helpers/getplayers?season=2024&subSerieId=3");
+  assert.equal((await all.json()).Players.length, 2, "utan pid skickas hela svaret");
+});

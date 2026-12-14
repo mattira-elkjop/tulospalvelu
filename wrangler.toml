@@ -10,3 +10,12 @@ workers_dev = true
 [[kv_namespaces]]
 binding = "TP_CACHE"
 id = "1f4c0988a5b849b9be3320aecc7f7e40"
+
+# Karriärregistret: D1-databasen "tulospalvelu-register" (gratis). Fylls varje natt av
+# .github/workflows/register.yml. Skapa databasen i Cloudflare (Storage & Databases → D1 → Create,
+# namn tulospalvelu-register). Bindningen måste stå här, annars tar wrangler deploy bort den.
+# Hemligheten INGEST_KEY läggs in under Workern → Settings → Variables and Secrets (typ Secret).
+[[d1_databases]]
+binding = "DB"
+database_name = "tulospalvelu-register"
+database_id = "ae80f5b9-7494-4320-90bb-db7fc81ee8f1"

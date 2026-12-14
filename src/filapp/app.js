@@ -50,7 +50,8 @@ const S={
   tab:LS.get("tab","lista"),stat:LS.get("stat","pts"),top:LS.get("top","alla"),hide:LS.get("hide",true),
   ftype:LS.get("ftype","all"),fper:LS.get("fper","all"),fsit:LS.get("fsit",""),view:LS.get("view","lag"),sown:LS.get("sown",false),shot:false,
   mid:LS.get("mid",null),mform:null,ev:null,edit:null,sheet:false,toast:null,confirm:null,pending:false,imp:null,csvText:null,
-  link:null,sync:null,conflicts:[]
+  link:null,sync:null,conflicts:[],
+  fp:null,fpFrom:null,q:"",car:null,clip:null,clipPer:LS.get("clipper","10"),steam:"",carScope:LS.get("carscope","near")
 };
 if(!["lista","matcher","spel","data"].includes(S.tab))S.tab="lista";
 const cur=()=>D.seasons.find(s=>s.id===sid);
@@ -188,15 +189,18 @@ function viewSeries(){
   let rows=seriesRanked(kk);
   if(S.hide)rows=rows.filter(r=>kk==="pm"?r.gp>0:(r[kk]||0)>0);
   if(S.sown)rows=rows.filter(r=>r.tid===s.tp.tid);
+  const teams=[];(s.tpSeries||[]).forEach(r=>{if(!teams.some(t=>t[0]===String(r.tid)))teams.push([String(r.tid),r.t])});teams.sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
+  const steam=!S.sown&&teams.some(t=>t[0]===S.steam)?S.steam:"";
+  if(steam)rows=rows.filter(r=>String(r.tid)===steam);
   if(S.top!=="alla")rows=rows.slice(0,Number(S.top));
   const cols=[["gp",T("Mat","O")],["g",T("Mål","M")],["a",T("Ass","S")],["pts","P"],["u",T("Utv","RM")]];if(hasPM)cols.push(["pm","+/-"]);
   const tmpl="34px minmax(0,1fr) "+cols.map(c=>c[0]==="pts"||c[0]==="pm"?"36px":"32px").join(" ");
   const max=Math.max(1,...rows.map(r=>Math.max(0,r[kk]||0)));
   const head=`<div class="row head"><div>#</div><div class="nm nmh">${T("Spelare","Pelaaja")}</div>${cols.map(([c,t])=>`<div class="${c===kk?"hlh":""}">${t}</div>`).join("")}</div>`;
   const ownP=new Map(players.filter(p=>p.tpid).map(p=>[p.tpid,p.id]));
-  const body=rows.length?rows.map(r=>`<div class="row${r.tid===s.tp.tid?" own":""}${ownP.has(r.id)?` tap" data-a="p-open" data-id="${esc(ownP.get(r.id))}`:""}"><div class="rk ${r.rank<=3?"r"+r.rank:""}">${r.rank}</div><div class="nm"><span>${esc(r.n)} <small class="tm">${esc(r.t)}</small></span><div class="bar"><i style="width:${Math.round(Math.max(0,r[kk]||0)/max*100)}%"></i></div></div>${cols.map(([c])=>`<div class="${c===kk?"hl":(r[c]||c==="pm"?"":"mu")}${c==="gp"?" gpc":""}">${c==="pm"?fmtPM(r[c]||0):(r[c]||"-")}</div>`).join("")}</div>`).join("")
+  const body=rows.length?rows.map(r=>`<div class="row tap${r.tid===s.tp.tid?" own":""}" ${ownP.has(r.id)?`data-a="p-open" data-id="${esc(ownP.get(r.id))}"`:`data-a="fp-open" data-id="${esc(r.id)}"`}><div class="rk ${r.rank<=3?"r"+r.rank:""}">${r.rank}</div><div class="nm"><span>${esc(r.n)} <small class="tm">${esc(r.t)}</small></span><div class="bar"><i style="width:${Math.round(Math.max(0,r[kk]||0)/max*100)}%"></i></div></div>${cols.map(([c])=>`<div class="${c===kk?"hl":(r[c]||c==="pm"?"":"mu")}${c==="gp"?" gpc":""}">${c==="pm"?fmtPM(r[c]||0):(r[c]||"-")}</div>`).join("")}</div>`).join("")
     :`<div class="empty">${T("Ingen statistik i den här listan.","Tässä listassa ei ole tilastoja.")}</div>`;
-  const card=`<div class="banner" ${S.shot?'data-a="unshot"':''}><h1>${esc(s.serie||s.lag)} · ${TITLES()[kk]}</h1><p>${T("Hela serien","Koko sarja")} · ${esc(s.sasong||"")}${S.sown?`<br><b class="flt">${T("Bara","Vain")} ${esc(s.tp.abbr||s.lag)}</b>`:""}</p></div>
+  const card=`<div class="banner" ${S.shot?'data-a="unshot"':''}><h1>${esc(s.serie||s.lag)} · ${TITLES()[kk]}</h1><p>${T("Hela serien","Koko sarja")} · ${esc(s.sasong||"")}${S.sown||steam?`<br><b class="flt">${T("Bara","Vain")} ${esc(S.sown?s.tp.abbr||s.lag:(teams.find(t=>t[0]===steam)||[])[1])}</b>`:""}</p></div>
     <div class="totals">${(s.tpSeries||[]).length} ${T("spelare i serien","pelaajaa sarjassa")} · ${T("statistik från tulospalvelu","tilastot tulospalvelusta")}</div>
     <div class="table" style="--cols:${tmpl}">${head}${body}</div>`;
   if(S.shot)return card+`<div class="hint"><span>${T("Tryck på rubriken för att avsluta","Lopeta napauttamalla otsikkoa")}</span></div>`;
@@ -204,9 +208,10 @@ function viewSeries(){
   const seg=`<div class="seg" style="grid-template-columns:repeat(${segs.length},1fr)">${segs.map(([v,t])=>`<button data-a="stat" data-v="${v}" aria-pressed="${kk===v}">${t}</button>`).join("")}</div>`;
   const sel=(id,opts,v)=>`<select class="in" id="${id}" style="width:auto;min-height:40px">${opts.map(([o,t])=>`<option value="${o}" ${String(v)===o?"selected":""}>${esc(t)}</option>`).join("")}</select>`;
   const ctrls=`<div class="ctrls"><label>${T("Visa","Näytä")} ${sel("topn",[["alla",T("Alla","Kaikki")],["5","Top 5"],["10","Top 10"],["15","Top 15"],["20","Top 20"]],S.top)}</label>
+    ${teams.length>1&&!S.sown?`<label>${T("Lag","Joukkue")} ${sel("steam",[["",T("Alla","Kaikki")],...teams],steam)}</label>`:""}
     <label><input type="checkbox" id="sown" ${S.sown?"checked":""}> ${T("Bara vårt lag","Vain oma joukkue")}</label>
     <label><input type="checkbox" id="hide" ${S.hide?"checked":""}> ${T("Dölj nollor","Piilota nollat")}</label></div>`;
-  return viewSwitch()+seg+ctrls+listButtons()+card+`<p class="note">${T("Statistiken för hela serien kommer direkt från tulospalvelu och gäller seriematcherna. Vårt lag är markerat.","Koko sarjan tilastot tulevat suoraan tulospalvelusta ja koskevat sarjaotteluita. Oma joukkue on korostettu.")}</p>`;
+  return viewSwitch()+seg+ctrls+listButtons()+card+`<p class="note">${T("Statistiken för hela serien kommer direkt från tulospalvelu och gäller seriematcherna. Vårt lag är markerat. Tryck på en spelare för att se karriär och klipp och för att följa spelaren.","Koko sarjan tilastot tulevat suoraan tulospalvelusta ja koskevat sarjaotteluita. Oma joukkue on korostettu. Napauta pelaajaa nähdäksesi uran ja klipit ja seurataksesi pelaajaa.")}</p>`;
 }
 const selEl=(id,opts,v)=>`<select class="in" id="${id}" style="width:auto;min-height:40px">${opts.map(([o,t])=>`<option value="${o}" ${String(v)===o?"selected":""}>${esc(t)}</option>`).join("")}</select>`;
 function filterCtrls(){
@@ -362,6 +367,7 @@ function viewPlayer(p){
   const th=goalie?[T("Rädd","Torj"),T("Insl","PM"),"%","Min"]:[T("Mål","M"),T("Ass","S"),"P",T("Utv","RM")];
   cards.push(rows?`<div class="card"><h2>${T("Match för match","Ottelu ottelulta")}</h2><table class="pt pg"><thead><tr><th>${T("Match","Ottelu")}</th><th>${T("Res","Tulos")}</th>${th.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
     ${S.shot?"":`<p class="note">${T("Tryck på en match för att se matchrapporten.","Napauta ottelua nähdäksesi otteluraportin.")}</p>`}</div>`:`<div class="card empty">${T("Inga matcher i filtret.","Ei otteluita suodattimessa.")}</div>`);
+  if(!S.shot)cards.push(scoutSection(p));
   const body=`<div class="teamwrap">${head}<div class="teambody">${cards.join("")}</div></div>`;
   if(S.shot)return body+`<div class="hint"><span>${T("Tryck på rubriken för att avsluta","Lopeta napauttamalla otsikkoa")}</span></div>`;
   return back+filterCtrls()+(S.tab==="lista"?`<div class="ctrls"><button class="btn primary" data-a="shot">${T("Skärmbildsläge","Kuvakaappaustila")}</button></div>`:"")+body;
@@ -664,7 +670,7 @@ function viewPlayers(){
       <div class="evb"><button class="btn small" data-a="pedit" data-id="${esc(p.id)}">${T("Ändra","Muokkaa")}</button>${act}</div></div>`;
   };
   const shown=players.filter(p=>!p.hide),hidden=players.filter(p=>p.hide);
-  return add+(shown.map(row).join("")||`<div class="card empty">${linked?T("Inga spelare ännu. Tryck på Hämta matcher under Matcher.","Ei pelaajia vielä. Paina Hae ottelut kohdassa Ottelut."):T("Inga spelare ännu.","Ei pelaajia vielä.")}</div>`)
+  return followCard()+`<h3 class="sec">${T("Lagets spelare","Joukkueen pelaajat")}</h3>`+add+(shown.map(row).join("")||`<div class="card empty">${linked?T("Inga spelare ännu. Tryck på Hämta matcher under Matcher.","Ei pelaajia vielä. Paina Hae ottelut kohdassa Ottelut."):T("Inga spelare ännu.","Ei pelaajia vielä.")}</div>`)
     +(hidden.length?`<h3 class="sec">${T("Dolda spelare","Piilotetut pelaajat")} (${hidden.length})</h3>${hidden.map(row).join("")}`:"");
 }
 function seasonForm(first){
@@ -749,6 +755,7 @@ function render(force){
   const y=window.scrollY;
   let body;
   if(!cur())body=emptyState();
+  else if(S.fp&&(S.tab==="lista"||S.tab==="spel")&&scoutInfo(S.fp))body=viewScout(scoutInfo(S.fp));
   else if(S.pid&&(S.tab==="lista"||S.tab==="spel")&&pById(S.pid))body=viewPlayer(pById(S.pid));
   else if(S.tab==="lista")body=viewLista();else if(S.tab==="matcher")body=viewMatches();else if(S.tab==="data")body=viewData();else body=viewPlayers();
   const shot=S.shot&&S.tab==="lista";
@@ -931,8 +938,7 @@ async function tp(path,params){
   let r;
   try{r=await fetch(tpBase()+path+"?"+new URLSearchParams(params),{headers:{accept:"application/json"}})}
   catch(e){throw new Error(T("Kunde inte nå tulospalvelu. Kontrollera nätet.","Tulospalveluun ei saatu yhteyttä. Tarkista verkkoyhteys."))}
-  if(r.status===429)throw new Error(T("Tulospalvelu säger att det kommit för många anrop. Vänta en stund och försök igen.","Tulospalvelu ilmoittaa liian monesta kyselystä. Odota hetki ja yritä uudelleen."));
-  if(!r.ok)throw new Error(T("Tulospalvelu svarade med fel ","Tulospalvelu vastasi virheellä ")+r.status+".");
+  if(!r.ok){const er=new Error(r.status===429?T("Tulospalvelu säger att det kommit för många anrop. Vänta en stund och försök igen.","Tulospalvelu ilmoittaa liian monesta kyselystä. Odota hetki ja yritä uudelleen."):T("Tulospalvelu svarade med fel ","Tulospalvelu vastasi virheellä ")+r.status+".");er.status=r.status;throw er}
   try{return await r.json()}catch(e){throw new Error(T("Svaret var inte data från tulospalvelu. Kontrollera proxyadressen under Data.","Vastaus ei ollut tulospalvelun dataa. Tarkista välityspalvelimen osoite kohdassa Tiedot."))}
 }
 /* ---------- Leijonat TV ----------
@@ -988,10 +994,8 @@ function ltvCheck(m){
     .then(()=>{ltvBusy.delete(m.id);persist();if(S.mid===m.id)render()});
 }
 /* Länk till matchen på Leijonat TV, med starttid i sekunder om den finns. */
-function ltvUrl(m,sec){
-  const s=cur();
-  return `${LTV_SITE}${LANG==="fi"?"fi":"sv"}/game?ext-id=${encodeURIComponent(m.gid)}&season-id=${encodeURIComponent(s.tp?s.tp.season:"")}${sec!=null?"&t="+sec:""}`;
-}
+function ltvUrl(m,sec){const s=cur();return ltvLink(m.gid,s.tp?s.tp.season:"",sec)}
+const ltvLink=(gid,season,sec)=>`${LTV_SITE}${LANG==="fi"?"fi":"sv"}/game?ext-id=${encodeURIComponent(gid)}&season-id=${encodeURIComponent(season)}${sec!=null?"&t="+sec:""}`;
 const ltvSec=(m,e)=>m.ltv&&m.ltv.t&&(e.k==="g"||e.k==="u")?m.ltv.t[e.k+e.t]:undefined;
 
 const tpSeasonNow=()=>{const d=new Date();return d.getMonth()>=4?d.getFullYear()+1:d.getFullYear()};
@@ -1182,7 +1186,7 @@ async function tpSeriesData(s,all){
   if(st&&Array.isArray(st.Teams)&&st.Teams.length)
     s.tpTable={official:true,lines:(st.StandingLines||[]).map(Number).filter(x=>x>0),rows:st.Teams.map(t=>({name:t.TeamAbbrv,gp:t.Games||0,w:(t.Wins||0)+(t.OtWins||0),t:t.Ties||0,l:(t.Looses||0)+(t.OtLooses||0),gf:t.GoalsFor||0,ga:t.GoalsAgainst||0,pts:t.Points||0,rank:t.Ranking||0}))};
   else s.tpTable=tpComputeTable(all,fl.winPoints||2);
-  if(pl&&Array.isArray(pl.Players))s.tpSeries=pl.Players.map(p=>({id:p.PlayerID,n:tpName(p.FirstName,p.LastName),t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0,pm:p.PlayerPlusMinus||0}));
+  if(pl&&Array.isArray(pl.Players))s.tpSeries=pl.Players.map(p=>({id:p.PlayerID,n:tpName(p.FirstName,p.LastName),t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0,pm:p.PlayerPlusMinus||0,y:Number(p.Yob)||0}));
   else if(!fl.stats)delete s.tpSeries;
 }
 async function tpSync(full){
@@ -1516,6 +1520,287 @@ function installCard(){
     <p class="note" style="margin:0 0 10px">${T("Installerad får appen en egen ikon, öppnas utan adressfält och kan öppnas utan nät. Datan sparas också säkrare, särskilt på iPhone.","Asennettuna sovellus saa oman kuvakkeen, avautuu ilman osoiteriviä ja toimii ilman verkkoa. Tiedot myös säilyvät varmemmin, erityisesti iPhonessa.")}</p>${how}</div>`;
 }
 
+/* ---------- följda spelare, karriär och klipp ----------
+   En spelare identifieras med tulospalvelus PlayerID. Samma nummer gäller alla säsonger och är också
+   PersonID i matchernas laguppställningar och extId för spelaren i Leijonat TV:s händelser.
+   Tulospalvelu har inget anrop för en spelares karriär och inget namnsök. Karriären byggs därför genom
+   att gå igenom alla serier på spelarens åldersnivå säsong för säsong (Workern skickar bara tillbaka
+   spelarens rader, ?pid=). Klippen söks match för match i Leijonat TV.
+   Följda spelare, karriärer och klipp sparas bara på den här enheten (lp_follow, lp_scout), inte i
+   lagdatan eller i CSV-filen. */
+let FOL=LS.get("follow",[]);if(!Array.isArray(FOL))FOL=[];
+let SC=LS.get("scout",{});if(!SC||typeof SC!=="object"||Array.isArray(SC))SC={};
+const saveFol=()=>LS.set("follow",FOL),saveSC=()=>LS.set("scout",SC);
+const isFol=id=>FOL.some(x=>x.id===Number(id));
+const seasonTxt=y=>(y-1)+"–"+String(y).slice(2);
+const CAR_MIN_AGE=12,CAR_MAX_SEASONS=10;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+/* Alla spelare appen känner till: följda, de egna lagens trupper och spelarna i hämtade serier
+   (alla lag). Nyaste säsongen vinner. */
+function knownPlayers(){
+  const M=new Map(),put=o=>{const x=M.get(o.id);if(!x||(o.season||0)>=(x.season||0))M.set(o.id,{...x,...o,y:o.y||(x&&x.y)||0})};
+  FOL.forEach(put);
+  D.seasons.forEach(s=>{
+    if(!s.tp)return;const base={season:s.tp.season,ssid:s.tp.ssid,sname:s.serie||""};
+    (s.tpSeries||[]).forEach(r=>put({...base,id:r.id,n:r.n,t:r.t,tid:r.tid,y:r.y,row:r}));
+    s.players.filter(p=>p.tpid).forEach(p=>put({...base,id:p.tpid,n:p.name,t:s.tp.abbr||s.lag,tid:s.tp.tid}));
+  });
+  return M;
+}
+const scoutInfo=id=>knownPlayers().get(Number(id))||null;
+function searchPlayers(q){
+  const w=nameKey(q).split(" ").filter(Boolean);if(String(q||"").trim().length<2||!w.length)return [];
+  return [...knownPlayers().values()].filter(x=>{const k=nameKey(x.n);return w.every(t=>k.includes(t))})
+    .sort((a,b)=>String(a.n).localeCompare(String(b.n),loc())).slice(0,30);
+}
+function toggleFollow(id){
+  id=Number(id);
+  if(isFol(id)){FOL=FOL.filter(x=>x.id!==id);saveFol();toast(T("Du följer inte längre spelaren.","Et enää seuraa pelaajaa."));return}
+  const x=scoutInfo(id);if(!x)return;
+  FOL.push({id,n:x.n,t:x.t,tid:x.tid,season:x.season,ssid:x.ssid,sname:x.sname,y:x.y||0});saveFol();
+  toast(T("Du följer spelaren. Följda spelare finns under Spelare.","Seuraat pelaajaa. Seuratut pelaajat löytyvät kohdasta Pelaajat."));
+}
+/* Följ spelarens nuvarande lag: blir ett nytt lag i appen och hämtas direkt */
+function followTeam(id){
+  const x=scoutInfo(id);if(!x||!x.tid||!x.ssid)return;
+  const s=newSeason(x.t||T("Lag","Joukkue"),x.sname||"",(x.season-1)+"–"+x.season,[]);
+  s.tp={season:x.season,ssid:x.ssid,tid:x.tid,serieId:0};
+  D.seasons.push(s);sid=s.id;LS.set("sid",sid);
+  S.fp=null;S.fpFrom=null;S.pid=null;S.tab="matcher";LS.set("tab",S.tab);setMid(null);persist();sync();
+  return tpSync(false);
+}
+/* Tulospalvelu svarar 429 (för många anrop) och spärrar sedan i ungefär 30 s. Gränsen verkar bero på
+   hur tunga svaren är: ett 60-tal små serier gick igenom i full fart, men stora serier (U16/U18 SM,
+   400 kB) spärrades efter 5–7 anrop även med 2,4 s mellanrum (mätt 2026-12-14). Därför: full fart så
+   länge det går, vid 429 en paus på 30 s och sedan ett anrop per 2,5 s resten av hämtningen.
+   Svar som Workern har sparat kostar inget hos tulospalvelu. */
+const TP_GATE={slow:false,next:0,until:0};
+async function tpRetry(path,params){
+  for(let i=0;;i++){
+    const t=Math.max(Date.now(),TP_GATE.until,TP_GATE.slow?TP_GATE.next:0);
+    TP_GATE.next=t+2500;
+    const w=t-Date.now();if(w>0)await sleep(w);
+    try{return await tp(path,params)}
+    catch(e){
+      if(e.status!==429||i>=12)throw e;
+      if(!TP_GATE.slow||TP_GATE.until<Date.now()){TP_GATE.slow=true;TP_GATE.until=Date.now()+30e3}
+      if(S.car)S.car.slow=true;
+    }
+  }
+}
+async function pool(items,n,fn){let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}};await Promise.all(Array.from({length:Math.min(n,items.length)},run))}
+/* Nivåer som passar åldern: samma ålder och upp till två år äldre (U13 för 13-åringar, men många spelar uppåt) */
+const ageLevel=(name,age)=>{const r=String(name||"").match(/^[UN]\s?(\d+)/i);return !!r&&Number(r[1])>=age&&Number(r[1])<=age+2};
+async function scoutYob(x){
+  if(x.y)return Number(x.y);
+  if(x.season&&x.ssid){
+    try{const r=await tp("helpers/getplayers",{season:x.season,subSerieId:x.ssid,type:0,teamid:x.tid||0,nop:9999,lang:"fi",pid:x.id});
+      const p=((r&&r.Players)||[]).find(p=>p.PlayerID===x.id);if(p&&Number(p.Yob))return Number(p.Yob)}catch(e){}
+  }
+  const m=String(x.sname||"").match(/U\s?(\d+)/i);return m&&x.season?x.season-Number(m[1]):0;
+}
+/* Karriären: 1) registret i Workern (GET career, fylls varje natt för alla juniorserier i hela landet,
+   svarar direkt), 2) säsonger som registret inte täcker ännu söks direkt i tulospalvelu.
+   Direktsökningen gäller närområdet (S.carScope "near": serier där någon av klubbarna i spelarens
+   nuvarande serie spelar, plus klubbar spelaren hittas i) eller hela landet ("all"). Närområdet
+   kollas med tabellen per serie (litet svar) innan spelarstatistiken (stort svar) hämtas.
+   done = säsonger sökta i hela landet, doneNear = bara i närområdet. */
+const CAR_SCOPES=()=>[["near",T("Närområdet","Lähialue")],["all",T("Hela landet","Koko maa")]];
+async function careerLoad(id){
+  const x=scoutInfo(id);if(!x||S.car)return;
+  const scope=S.carScope==="all"?"all":"near";
+  S.car={id,msg:T("Hämtar från registret…","Haetaan rekisteristä…")};Object.assign(TP_GATE,{slow:false,next:0,until:0});render();
+  const old=(SC[id]&&SC[id].car)||{rows:[],done:[]};
+  const car={at:Date.now(),y:old.y||0,rows:old.rows.slice(),done:(old.done||[]).slice(),doneNear:(old.doneNear||[]).slice(),reg:null};
+  let err=null;
+  try{
+    let reg=null;
+    try{reg=await tp("career",{pid:id})}catch(e){}
+    const inReg=new Set();
+    if(reg&&Array.isArray(reg.rows)&&Array.isArray(reg.seasons)){
+      reg.seasons.filter(s=>s.done).forEach(s=>inReg.add(s.season));
+      const rr=reg.rows.filter(r=>inReg.has(r.season)).map(r=>({season:r.season,ssid:r.ssid,sn:r.sn||"",t:r.team,tid:r.tid,gp:r.gp||0,g:r.g||0,a:r.a||0,u:r.u||0}));
+      car.rows=car.rows.filter(r=>!inReg.has(r.season)).concat(rr);
+      const yr=reg.rows.find(r=>r.yob>0);if(yr)car.y=yr.yob;
+      if(inReg.size)car.reg={n:inReg.size,at:Math.max(...reg.seasons.filter(s=>s.done).map(s=>s.at||0))};
+    }
+    const y=car.y||await scoutYob(x);if(!y)throw new Error(T("Spelarens födelseår hittades inte.","Pelaajan syntymävuotta ei löytynyt."));
+    car.y=y;
+    const now=tpSeasonNow();
+    let clubs=null;
+    for(let season=now;season>now-CAR_MAX_SEASONS&&season-y>=CAR_MIN_AGE&&!S.car.stop;season--){
+      if(inReg.has(season))continue;
+      if(season<now&&(car.done.includes(season)||scope==="near"&&car.doneNear.includes(season)))continue;
+      const age=season-y,lbl=seasonTxt(season);
+      S.car.msg=T(`Säsong ${lbl}: letar serier…`,`Kausi ${lbl}: etsitään sarjoja…`);render();
+      if(scope==="near"&&!clubs)clubs=await homeClubs(x,car.rows);
+      const levels=((await tpRetry("helpers/getlevels",{season}))||[]).filter(l=>ageLevel(l.LevelName,age));
+      let subs=[];
+      for(const l of levels){
+        const ds=(await tpRetry("helpers/getdistricts",{season,levelId:l.LevelID}))||[];
+        for(const d of (ds.length?ds.map(o=>o.DistrictID):[0]))
+          ((await tpRetry("serie/helpers/getsubseries",{season,levelid:l.LevelID,districtid:d}))||[]).forEach(o=>{if(!subs.some(q=>q.id===o.subSerieId))subs.push({id:o.subSerieId,n:o.subSerieName})});
+      }
+      let k=0,fail=0;
+      if(scope==="near"&&clubs&&clubs.size){
+        const keep=[];
+        await pool(subs,3,async sub=>{
+          if(S.car.stop)return;
+          if(season===x.season&&sub.id===x.ssid){keep.push(sub);return}
+          try{
+            const st=await tpRetry("serie/helpers/getstandings",{season,subSerieId:sub.id});
+            const tm=(st&&st.Teams)||[];
+            if(!tm.length||tm.some(t=>clubs.has(t.TeamAssociationId)))keep.push(sub);
+          }catch(e){if(e.status===429)throw e;keep.push(sub)}
+          k++;S.car.msg=T(`Säsong ${lbl}: kollar närområdet, ${k} av ${subs.length} serier`,`Kausi ${lbl}: tarkistetaan lähialue, ${k}/${subs.length} sarjaa`);render();
+        });
+        subs=keep;k=0;
+      }
+      const rows=[];
+      await pool(subs,3,async sub=>{
+        if(S.car.stop)return;
+        try{
+          const r=await tpRetry("helpers/getplayers",{season,subSerieId:sub.id,type:0,teamid:0,nop:9999,lang:"fi",pid:id});
+          ((r&&r.Players)||[]).filter(p=>p.PlayerID===id).forEach(p=>{
+            rows.push({season,ssid:sub.id,sn:sub.n,t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0});
+            if(clubs&&p.AssociationID)clubs.add(p.AssociationID);
+          });
+        }catch(e){if(e.status===429)throw e;fail++}
+        k++;S.car.msg=T(`Säsong ${lbl}: ${k} av ${subs.length} serier`,`Kausi ${lbl}: ${k}/${subs.length} sarjaa`);render();
+      });
+      if(S.car.stop)break;
+      car.rows=car.rows.filter(r=>r.season!==season).concat(rows);
+      /* En säsong med fel söks igen nästa gång */
+      const list=scope==="all"?car.done:car.doneNear;
+      if(!fail&&!list.includes(season))list.push(season);
+      SC[id]={...(SC[id]||{}),car:{...car,rows:car.rows.slice()}};saveSC();
+    }
+  }catch(e){err=e.message}
+  car.rows.sort((a,b)=>b.season-a.season||b.gp-a.gp);
+  SC[id]={...(SC[id]||{}),car};saveSC();
+  const stopped=S.car.stop;S.car=null;
+  toast(err?err+" "+T("(Det som hann hämtas är sparat.)","(Ehdityt tiedot on tallennettu.)")
+    :stopped?T("Avbrutet. Det som hann hämtas är sparat.","Keskeytetty. Ehdityt tiedot on tallennettu.")
+    :T(`Karriären är hämtad: ${car.rows.length} serier.`,`Ura on haettu: ${car.rows.length} sarjaa.`));
+  render(true);
+}
+/* Klubbarna i spelarens nuvarande serie (och i serier där spelaren redan hittats, högst fyra serier) */
+async function homeClubs(x,rows){
+  const set=new Set(),seen=new Set();
+  for(const q of [{season:x.season,ssid:x.ssid},...rows.map(r=>({season:r.season,ssid:r.ssid}))]){
+    if(!q.season||!q.ssid||seen.has(q.season+":"+q.ssid)||seen.size>=4)continue;seen.add(q.season+":"+q.ssid);
+    try{const st=await tpRetry("serie/helpers/getstandings",{season:q.season,subSerieId:q.ssid});((st&&st.Teams)||[]).forEach(t=>{if(t.TeamAssociationId)set.add(t.TeamAssociationId)})}catch(e){if(e.status===429)throw e}
+  }
+  return set;
+}
+const CLIP_PER=()=>[["5",T("Senaste 5 matcherna","Viimeiset 5 ottelua")],["10",T("Senaste 10 matcherna","Viimeiset 10 ottelua")],["s",T("Hela säsongen","Koko kausi")],["s2",T("Säsongen och förra säsongen","Tämä ja edellinen kausi")]];
+/* Spelarens klipp: lagets spelade matcher i serien (och förra säsongens serier från karriären),
+   två anrop till Leijonat TV per match. Händelser där spelarens ID är målskytt, assist eller utvisad. */
+async function clipsLoad(id){
+  const x=scoutInfo(id);if(!x||S.clip||!x.ssid||!x.tid)return;
+  const per=S.clipPer||"10";
+  S.clip={id,msg:T("Hämtar matcherna…","Haetaan ottelut…")};render();
+  let err=null,nG=0,nB=0;const list=[];
+  try{
+    const src=[{season:x.season,ssid:x.ssid,tid:x.tid}],car=SC[id]&&SC[id].car;
+    if(car)car.rows.filter(r=>r.season===x.season&&r.ssid!==x.ssid||per==="s2"&&r.season===x.season-1).forEach(r=>src.push({season:r.season,ssid:r.ssid,tid:r.tid}));
+    let games=[];
+    for(const q of src){
+      const d=await tpRetry("helpers/getgames",{season:q.season,subSerieId:q.ssid,teamid:0,districtid:0,gamedays:3,dog:"",levelid:-1,dwl:0});
+      (Array.isArray(d)?d:[]).flatMap(l=>l.Games||[]).filter(g=>(g.HomeTeam===q.tid||g.AwayTeam===q.tid)&&g.GameStatus===2&&!g.DeniedResults)
+        .forEach(g=>{if(!games.some(o=>o.gid===g.GameID))games.push({gid:g.GameID,season:q.season,date:normDate(g.GameDate),opp:g.HomeTeam===q.tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv})});
+    }
+    games.sort((a,b)=>b.date.localeCompare(a.date));
+    if(per==="5"||per==="10")games=games.slice(0,Number(per));
+    else if(per==="s")games=games.filter(g=>g.season===x.season);
+    nG=games.length;let k=0;const me=String(id);
+    await pool(games,3,async g=>{
+      try{
+        const bs=await ltvGet("broadcast/",{"external-broadcast-id":g.gid,season:g.season,"page-size":24});
+        const b=(Array.isArray(bs)?bs:[]).find(o=>String(o.extId)===String(g.gid)&&!o.cancelled),ss=b&&Date.parse(b.streamStart);
+        if(b&&ss){
+          nB++;
+          const evs=await ltvGet("match-event",{"broadcast-id":b.id,"site-id":"FIHA"}),t=ltvTimes(evs,ss);
+          (Array.isArray(evs)?evs:[]).forEach(e=>{
+            const ap=e.actionPlayer||{},gt=Number(e.timeInSecs);
+            const kind=e.eventType==="GOAL"?(String(ap.extId)===me?"g":(e.assistingPlayers||[]).some(p=>String(p.extId)===me)?"a":"")
+              :e.eventType==="PENALTY"&&String(ap.extId)===me?"u":"";
+            if(kind&&Number.isFinite(gt))list.push({gid:g.gid,s:g.season,d:g.date,o:g.opp,k:kind,gt,sec:t[(kind==="u"?"u":"g")+gt]});
+          });
+        }
+      }catch(e){if(!err)err=e.message}
+      k++;S.clip.msg=T(`Söker klipp: match ${k} av ${nG}…`,`Etsitään klippejä: ottelu ${k}/${nG}…`);render();
+    });
+  }catch(e){err=e.message}
+  list.sort((a,b)=>b.d.localeCompare(a.d)||a.gt-b.gt);
+  SC[id]={...(SC[id]||{}),clips:{at:Date.now(),per,n:nG,nb:nB,list}};saveSC();
+  S.clip=null;
+  toast(err&&!list.length?err:T(`${list.length} klipp i ${nG} matcher.`,`${list.length} klippiä ${nG} ottelusta.`));
+  render(true);
+}
+function careerCard(x){
+  const c=SC[x.id]&&SC[x.id].car,busy=S.car&&S.car.id===x.id;
+  const btn=busy?`<p class="note"><b>${esc(S.car.msg)}</b>${S.car.slow?`<br>${T("Tulospalvelu begränsar antalet anrop, så hämtningen fortsätter långsammare. Du kan lämna sidan öppen och göra annat.","Tulospalvelu rajoittaa kyselyjen määrää, joten haku jatkuu hitaammin. Voit jättää sivun auki ja tehdä muuta.")}`:""}</p><button class="btn small" data-a="car-stop">${T("Avbryt","Keskeytä")}</button>`
+    :`<div class="ctrls"><label>${T("Sök direkt i","Hae suoraan")} ${selEl("car-scope",CAR_SCOPES(),S.carScope==="all"?"all":"near")}</label><button class="btn${c?"":" primary"}" data-a="car-load" data-id="${esc(x.id)}" ${S.car?"disabled":""}>${c?T("↻ Uppdatera karriären","↻ Päivitä ura"):T("Hämta karriären","Hae ura")}</button></div>`;
+  let body="";
+  if(c&&c.rows.length){
+    const tot=c.rows.reduce((t,r)=>({gp:t.gp+r.gp,g:t.g+r.g,a:t.a+r.a,u:t.u+r.u}),{gp:0,g:0,a:0,u:0});
+    const tr=(a,b,r,cls)=>`<tr${cls?` class="${cls}"`:""}><td>${a}</td><td>${b}</td><td>${r.gp}</td><td>${r.g}</td><td>${r.a}</td><td class="b">${r.g+r.a}</td><td>${r.u}</td></tr>`;
+    body=`<table class="pt car"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Lag och serie","Joukkue ja sarja")}</th><th>${T("M","O")}</th><th>${T("Mål","M")}</th><th>${T("Ass","S")}</th><th>P</th><th>${T("Utv","RM")}</th></tr></thead><tbody>
+      ${c.rows.map(r=>tr(seasonTxt(r.season),`<b>${esc(r.t)}</b><br><small class="mu">${esc(r.sn)}</small>`,r)).join("")}${c.rows.length>1?tr(T("Totalt","Yhteensä"),"",tot,"tot"):""}</tbody></table>`;
+  }else if(c)body=`<p class="note">${T("Ingen statistik hittades.","Tilastoja ei löytynyt.")}</p>`;
+  const when=c?new Date(c.at).toLocaleDateString(loc(),{day:"numeric",month:"short",year:"numeric"}):"";
+  return `<div class="card"><h2>${T("Karriär","Ura")}</h2>${body}
+    <p class="note">${c?T("Hämtad ","Haettu ")+esc(when)+(c.y?" · "+T("född ","syntynyt ")+esc(c.y):"")+". ":""}${c&&c.reg?T(`${c.reg.n} säsonger kommer från registret (hela landet, uppdateras varje natt). `,`${c.reg.n} kautta tulee rekisteristä (koko maa, päivitetään joka yö). `):""}${T("Statistik per säsong och serie från tulospalvelu, i de serier där förbundet publicerar spelarstatistik (oftast från U13). Säsonger som inte finns i registret söks direkt i tulospalvelu, vilket kan ta några minuter. Närområdet är serierna där klubbarna i spelarens nuvarande serie spelar. Välj Hela landet om spelaren har flyttat från en annan del av landet.","Tilastot kausittain ja sarjoittain tulospalvelusta niissä sarjoissa, joista liitto julkaisee pelaajatilastot (yleensä U13:sta alkaen). Kaudet, joita ei ole rekisterissä, haetaan suoraan tulospalvelusta, mikä voi kestää muutaman minuutin. Lähialue tarkoittaa sarjoja, joissa pelaajan nykyisen sarjan seurat pelaavat. Valitse Koko maa, jos pelaaja on muuttanut muualta.")}</p>${btn}</div>`;
+}
+function clipsCard(x){
+  if(!x.ssid||!x.tid)return "";
+  const c=SC[x.id]&&SC[x.id].clips,busy=S.clip&&S.clip.id===x.id,hasCar=!!(SC[x.id]&&SC[x.id].car);
+  const opts=CLIP_PER().filter(([v])=>v!=="s2"||hasCar),per=opts.some(([v])=>v===S.clipPer)?S.clipPer:"10";
+  const ctl=busy?`<p class="note"><b>${esc(S.clip.msg)}</b></p>`
+    :`<div class="ctrls"><label>${T("Sök i","Hae")} ${selEl("clip-per",opts,per)}</label><button class="btn primary" data-a="clip-load" data-id="${esc(x.id)}" ${S.clip?"disabled":""}>${T("Hämta klipp","Hae klipit")}</button></div>`;
+  let body="";
+  if(c&&!c.list.length)body=`<p class="note">${T(`Inga klipp hittades i ${c.n} matcher (${c.nb} sända på Leijonat TV).`,`Klippejä ei löytynyt ${c.n} ottelusta (${c.nb} lähetetty Leijonat TV:ssä).`)}</p>`;
+  else if(c){
+    const KN={g:T("Mål","Maali"),a:T("Assist","Syöttö"),u:T("Utvisning","Jäähy")},byG=[];
+    c.list.forEach(e=>{let g=byG.find(o=>o.gid===e.gid);if(!g)byG.push(g={gid:e.gid,d:e.d,o:e.o,ev:[]});g.ev.push(e)});
+    body=byG.map(g=>`<div class="clipg"><div class="cgh"><span style="text-transform:capitalize">${esc(fmtDate(g.d,true))}</span> · ${T("mot","vs")} ${esc(g.o||"–")}</div>${g.ev.map(e=>`<a class="clip ${e.k}" href="${esc(ltvLink(e.gid,e.s,e.sec))}" target="_blank" rel="noopener"><span class="ltv">▶</span><b>${KN[e.k]}</b><span class="mu">${mmss(e.gt)}</span></a>`).join("")}</div>`).join("")
+      +`<p class="note">${T(`${c.list.length} klipp i ${c.n} matcher (${c.nb} sända).`,`${c.list.length} klippiä ${c.n} ottelusta (${c.nb} lähetetty).`)}</p>`;
+  }
+  return `<div class="card"><h2>${T("Klipp från Leijonat TV","Klipit Leijonat TV:stä")}</h2>${body}${ctl}
+    <p class="note">${T("Mål, assist och utvisningar där spelaren finns med i Leijonat TV:s händelser. Videon startar en stund före händelsen och kräver inloggning och prenumeration på Leijonat TV. Varje match kräver två anrop, så välj hur långt bakåt du vill söka.","Maalit, syötöt ja jäähyt, joissa pelaaja on mukana Leijonat TV:n tapahtumissa. Video alkaa hetkeä ennen tapahtumaa ja vaatii kirjautumisen ja Leijonat TV -tilauksen. Jokainen ottelu vaatii kaksi hakua, joten valitse kuinka kauas taaksepäin haetaan.")}${hasCar?"":" "+T("Hämta karriären för att också kunna söka i förra säsongen.","Hae ura, niin voit hakea myös edelliseltä kaudelta.")}</p></div>`;
+}
+function followBtn(x){const on=isFol(x.id);return `<button class="btn${on?"":" primary"}" data-a="fp-follow" data-id="${esc(x.id)}" aria-pressed="${on}">${on?"★ "+T("Följer","Seurataan"):"☆ "+T("Följ spelaren","Seuraa pelaajaa")}</button>`}
+const teamFollowed=x=>D.seasons.some(s=>s.tp&&s.tp.tid===x.tid&&s.tp.season===x.season);
+function viewScout(x){
+  const r=x.row,kpi=(v,l)=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+  const back=`<button class="link" data-a="fp-back">← ${T("Tillbaka","Takaisin")}</button>`;
+  const head=`<div class="banner"><h1>${esc(x.n)}</h1><p>${esc([x.t,x.sname,x.season?seasonTxt(x.season):""].filter(Boolean).join(" · "))}${x.y?`<br>${T("Född","Syntynyt")} ${esc(x.y)}`:""}</p></div>`;
+  const acts=`<div class="ctrls">${followBtn(x)}${x.tid&&x.ssid&&!teamFollowed(x)?`<button class="btn" data-a="fp-team" data-id="${esc(x.id)}">${T("Följ laget","Seuraa joukkuetta")} ${esc(x.t||"")}</button>`:""}</div>`;
+  const now=r?`<div class="card"><h2>${T("Den här serien","Tämä sarja")}</h2><div class="kpis">${kpi(r.gp,T("Matcher","Ottelut"))}${kpi(r.g,T("Mål","Maalit"))}${kpi(r.a,T("Assist","Syötöt"))}${kpi(r.g+r.a,T("Poäng","Pisteet"))}</div><p class="note">${r.u} ${T("utv.min","jäähymin")} · ${avg(r.g+r.a,r.gp)} ${T("poäng per match","pistettä per ottelu")}</p></div>`:"";
+  return back+acts+`<div class="teamwrap">${head}<div class="teambody">${now}${careerCard(x)}${clipsCard(x)}</div></div>`;
+}
+/* Karriär, klipp och följ-knapp på det egna lagets spelarsida */
+function scoutSection(p){
+  const x=p.tpid?scoutInfo(p.tpid):null;if(!x)return "";
+  return `<div class="ctrls">${followBtn(x)}</div>${careerCard(x)}${clipsCard(x)}`;
+}
+function searchHtml(){
+  const q=S.q||"";if(q.trim().length<2)return "";
+  const r=searchPlayers(q);
+  return r.length?r.map(x=>`<div class="ev tap" data-a="fp-open" data-id="${esc(x.id)}"><div><b>${esc(x.n)}</b>${isFol(x.id)?" ★":""}<small>${esc([x.t,x.sname].filter(Boolean).join(" · "))}</small></div></div>`).join("")
+    :`<p class="note">${T("Inga träffar.","Ei osumia.")}</p>`;
+}
+function followCard(){
+  const M=knownPlayers(),list=FOL.map(f=>M.get(f.id)||f);
+  const row=x=>`<div class="ev tap" data-a="fp-open" data-id="${esc(x.id)}"><div><b>★ ${esc(x.n)}</b><small>${esc([x.t,x.sname,x.season?seasonTxt(x.season):""].filter(Boolean).join(" · "))}</small></div></div>`;
+  return `<div class="card"><h2>${T("Följda spelare","Seuratut pelaajat")}</h2>
+    ${list.length?list.map(row).join(""):`<p class="note">${T("Du följer inga spelare ännu. Öppna en spelare och tryck på ☆ Följ spelaren.","Et seuraa vielä pelaajia. Avaa pelaaja ja paina ☆ Seuraa pelaajaa.")}</p>`}
+    <label class="srch">${T("Sök spelare","Hae pelaaja")}<input class="in" id="fp-q" type="search" autocomplete="off" value="${esc(S.q||"")}" placeholder="${T("Namn","Nimi")}"></label>
+    <div id="fp-res">${searchHtml()}</div>
+    <p class="note">${T("Sökningen gäller spelarna i alla lag i de serier du har hämtat. Tulospalvelu har inget sök över alla serier. Följda spelare sparas bara på den här enheten.","Haku koskee kaikkien joukkueiden pelaajia hakemissasi sarjoissa. Tulospalvelussa ei ole hakua kaikista sarjoista. Seuratut pelaajat tallennetaan vain tälle laitteelle.")}</p></div>`;
+}
+
 /* ---------- klick och inmatning ---------- */
 document.addEventListener("click",ev=>{
   const el=ev.target.closest("[data-a]");if(!el)return;
@@ -1529,11 +1814,18 @@ document.addEventListener("click",ev=>{
     case"ics-one":{const g=upcoming()[Number(d.i)];if(g)icsExport([g],`${(s.lag||"match").replace(/\W+/g,"_")}_${g.date}.ics`);break}
     case"ics-all":icsExport(upcoming(),`${(s.lag||"lag").replace(/\W+/g,"_")}_spelschema.ics`);break;
     case"install":if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render(true)})}break;
-    case"tab":go(()=>{S.pid=null;S.mfrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.edit=null;S.csvText=null;S.sheet=false});break;
+    case"tab":go(()=>{S.pid=null;S.mfrom=null;S.fp=null;S.fpFrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.edit=null;S.csvText=null;S.sheet=false});break;
     case"stat":S.stat=d.v;LS.set("stat",S.stat);render(true);break;
     case"view":S.view=d.v;LS.set("view",S.view);render(true);break;
     case"p-open":if(S.shot||S.edit)break;go(()=>{S.pid=d.id});break;
     case"p-back":go(()=>{S.pid=null});break;
+    case"fp-open":{if(S.shot||S.edit)break;const from={tab:S.tab,pid:S.pid,fp:S.fp,y:window.scrollY};go(()=>{S.fpFrom=from;S.fp=Number(d.id);S.pid=null});break}
+    case"fp-back":{const f=S.fpFrom;S.fpFrom=null;S.fp=null;if(f){S.tab=f.tab;S.pid=f.pid;render(true);window.scrollTo(0,f.y||0)}else go(()=>{});break}
+    case"fp-follow":toggleFollow(d.id);render(true);break;
+    case"fp-team":followTeam(d.id);break;
+    case"car-load":careerLoad(Number(d.id));break;
+    case"car-stop":if(S.car){S.car.stop=true;S.car.msg=T("Avbryter…","Keskeytetään…");render(true)}break;
+    case"clip-load":clipsLoad(Number(d.id));break;
     case"pm-open":{const from={tab:S.tab,pid:S.pid,y:window.scrollY};go(()=>{S.mfrom=from;S.pid=null;S.tab="matcher";LS.set("tab",S.tab);setMid(d.id);S.ev=null;S.mtab="ev";S.mflt={k:"",p:""}});break}
     case"fsit":S.fsit=d.v;LS.set("fsit",S.fsit);render(true);break;
     case"ev-sit":e.sit=d.v;render(true);break;
@@ -1666,6 +1958,7 @@ document.addEventListener("input",ev=>{
   else if(f&&t.id==="mf-rf")f.rf=t.value;
   else if(f&&t.id==="mf-ra")f.ra=t.value;
   else if(t.id==="ev-min"&&S.ev)S.ev.min=Number(t.value)||0;
+  else if(t.id==="fp-q"){S.q=t.value;const r=document.getElementById("fp-res");if(r)r.innerHTML=searchHtml()}
 });
 document.addEventListener("change",async ev=>{
   const t=ev.target;
@@ -1674,6 +1967,9 @@ document.addEventListener("change",async ev=>{
   else if(t.id==="f-per"){S.fper=t.value;LS.set("fper",S.fper);t.blur();render(true)}
   else if(t.id==="hide"){S.hide=t.checked;LS.set("hide",S.hide);t.blur();render(true)}
   else if(t.id==="sown"){S.sown=t.checked;LS.set("sown",S.sown);t.blur();render(true)}
+  else if(t.id==="steam"){S.steam=t.value;t.blur();render(true)}
+  else if(t.id==="car-scope"){S.carScope=t.value;LS.set("carscope",S.carScope);t.blur();render(true)}
+  else if(t.id==="clip-per"){S.clipPer=t.value;LS.set("clipper",S.clipPer);t.blur();render(true)}
   else if(t.id==="pm-toggle"){cur().pm=t.checked;toast(t.checked?T("+/- är påslaget.","+/- on käytössä."):T("+/- är avstängt. Inmatad data sparas ändå.","+/- ei ole käytössä. Kirjatut tiedot säilyvät."));changed()}
   else if(t.id==="mf-type"&&S.mform){S.mform.type=t.value;t.blur()}
   else if(t.id==="mflt-p"){S.mflt={...(S.mflt||{}),p:t.value};t.blur();render(true)}

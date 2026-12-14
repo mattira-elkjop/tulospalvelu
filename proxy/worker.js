@@ -7,6 +7,17 @@
 // Cache (valfri): om ett KV-utrymme är kopplat som TP_CACHE sparas matchprotokoll och
 // laguppställningar. Appen skickar med ?v=<version> för dem. Samma version ger samma svar,
 // så alla användare delar en hämtning från tulospalvelu. v skickas inte vidare till tulospalvelu.
+//
+// Karriärsökning: helpers/getplayers med ?pid=<PlayerID> svarar bara med den spelarens rader.
+// Appen går igenom alla serier på en åldersnivå, så hela svaret (upp till 400 kB per serie) stannar
+// här. Hela svaret sparas i Cloudflares cache (Cache API, inte KV): 30 dagar för tidigare säsonger
+// (de ändras inte),
+// en timme för den pågående. pid skickas inte vidare till tulospalvelu.
+//
+// Karriärregistret (valfritt, D1-databas kopplad som DB, se längst ner):
+//   GET  /career?pid=      spelarens alla rader, svarar på under en sekund
+//   GET  /crawl-state?season=  för det nattliga jobbet
+//   POST /ingest           det nattliga jobbet skriver, kräver hemligheten INGEST_KEY
 
 const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 
@@ -26,6 +37,9 @@ const ALLOWED = new Set([
 // Svar som får cachas i KV när appen anger en version (?v=)
 const VERSIONED = new Set(["gamereport/getgamereportdata", "game/helpers/getsummary"]);
 const KV_TTL = 30 * 24 * 3600; // 30 dagar
+// Pågående säsong i tulospalvelu (säsongen 2026–27 heter 2027 och börjar i maj)
+const seasonNow = () => { const d = new Date(); return d.getUTCMonth() >= 4 ? d.getUTCFullYear() + 1 : d.getUTCFullYear(); };
+const UA = { accept: "application/json", "user-agent": "lagets-poangliga-proxy" };
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -40,11 +54,17 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/+/, "").replace(/^api\//, "");
+    if (path === "ingest" && request.method === "POST") return ingest(env, request, json);
+    if (path === "career" && request.method === "GET") return career(env, url, json);
+    if (path === "crawl-state" && request.method === "GET") return crawlState(env, url, json);
     if (request.method !== "GET" || !ALLOWED.has(path)) return json(JSON.stringify({ error: "not allowed" }), 404);
 
     const ver = url.searchParams.get("v");
     url.searchParams.delete("v");
+    const pid = path === "helpers/getplayers" ? url.searchParams.get("pid") : null;
+    url.searchParams.delete("pid");
     const target = UPSTREAM + path + (url.searchParams.toString() ? "?" + url.searchParams : "");
+    if (pid) return onePlayer(target, pid, Number(url.searchParams.get("season")) < seasonNow(), ctx);
     const kv = env && env.TP_CACHE && ver && VERSIONED.has(path) ? env.TP_CACHE : null;
     const key = kv ? path + "?" + url.searchParams + "&v=" + ver : null;
 
@@ -52,9 +72,7 @@ export default {
       const hit = await kv.get(key);
       if (hit) return json(hit, 200, { "x-cache": "hit" });
     }
-    const upstream = await fetch(target, {
-      headers: { accept: "application/json", "user-agent": "lagets-poangliga-proxy" },
-    });
+    const upstream = await fetch(target, { headers: UA });
     const body = await upstream.text();
     // Spara bara riktiga protokoll (inte tomma svar eller fel)
     if (kv && upstream.ok && body.length > 50 && !body.startsWith('{"GamesUpdate":null'))
@@ -62,3 +80,118 @@ export default {
     return json(body, upstream.status, { "x-cache": kv ? "miss" : "off", "cache-control": "public, max-age=60" });
   },
 };
+
+// Statistik för en spelare i en serie: hela svaret cachas, bara spelarens rader skickas till appen.
+async function onePlayer(target, pid, past, ctx) {
+  const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
+  const key = new Request(target);
+  const hit = cache ? await cache.match(key) : null;
+  let body;
+  if (hit) body = await hit.text();
+  else {
+    const up = await fetch(target, { headers: UA });
+    body = await up.text();
+    if (!up.ok) return json(body, up.status);
+    if (cache) ctx.waitUntil(cache.put(key, new Response(body, { headers: { "cache-control": "public, max-age=" + (past ? 30 * 86400 : 3600) } })));
+  }
+  let players = [];
+  try { players = (JSON.parse(body).Players || []).filter(p => String(p.PlayerID) === String(pid)); } catch (e) {}
+  return json(JSON.stringify({ Players: players }), 200, { "x-cache": hit ? "hit" : "miss" });
+}
+
+/* ---------- Karriärregistret ---------- */
+// Spelarstatistik per säsong och serie för alla juniorserier, i Cloudflare D1.
+//
+// Fylls av det nattliga jobbet (scripts/crawl.mjs via GitHub Actions) genom POST /ingest med den
+// hemliga nyckeln INGEST_KEY. Appen läser en spelares alla rader med GET /career?pid=<PlayerID>.
+// Inga namn sparas: bara spelar-ID, säsong, serie, lag (förkortning), födelseår och siffror.
+//
+// Gratisplanen för D1: 100 000 skrivna rader och 5 miljoner lästa rader per dygn, 500 MB.
+// Tabellen stats har spelar-ID först i primärnyckeln, så en karriär läses utan att söka igenom
+// tabellen. En rad skrivs bara om siffrorna ändrats (pågående säsong skickas om varje natt, och
+// D1 räknar bara rader som faktiskt skrivs). Rader tas aldrig bort.
+// Uppmätt 2026-12-14 (säsongen 2025–26 lokalt): 260 juniorserier, 66 000 rader, 15 000 spelare, 3 MB.
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS stats (pid INTEGER NOT NULL, season INTEGER NOT NULL, ssid INTEGER NOT NULL, tid INTEGER NOT NULL,
+     team TEXT, gp INTEGER, g INTEGER, a INTEGER, u INTEGER, yob INTEGER, PRIMARY KEY (pid, season, ssid, tid)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS series (season INTEGER NOT NULL, ssid INTEGER NOT NULL, name TEXT, level TEXT, n INTEGER,
+     hash TEXT, at INTEGER, PRIMARY KEY (season, ssid)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS seasons (season INTEGER PRIMARY KEY, done INTEGER, n INTEGER, at INTEGER)`,
+];
+const PER_STMT = 9; // rader per INSERT (10 parametrar per rad, D1 tillåter 100 parametrar per fråga)
+
+const schemaReady = new WeakSet();
+async function ensureSchema(db) {
+  if (schemaReady.has(db)) return;
+  await db.batch(SCHEMA.map(s => db.prepare(s)));
+  schemaReady.add(db);
+}
+
+const out = (json, body, status = 200) => json(JSON.stringify(body), status);
+
+/* GET /career?pid= : spelarens alla rader och vilka säsonger registret täcker */
+async function career(env, url, json) {
+  if (!env || !env.DB) return out(json, { error: "no register" }, 404);
+  const pid = Number(url.searchParams.get("pid"));
+  if (!Number.isInteger(pid) || pid <= 0) return out(json, { error: "pid" }, 400);
+  try {
+    const [r, s] = await env.DB.batch([
+      env.DB.prepare(`SELECT s.season, s.ssid, s.tid, s.team, s.gp, s.g, s.a, s.u, s.yob, r.name AS sn
+        FROM stats s LEFT JOIN series r ON r.season = s.season AND r.ssid = s.ssid WHERE s.pid = ?`).bind(pid),
+      env.DB.prepare("SELECT season, done, n, at FROM seasons"),
+    ]);
+    return json(JSON.stringify({ rows: r.results || [], seasons: s.results || [] }), 200, { "cache-control": "public, max-age=300" });
+  } catch (e) {
+    // Tabellerna finns inte ännu (inget har matats in)
+    return out(json, { rows: [], seasons: [] });
+  }
+}
+
+/* GET /crawl-state?season= : vilka serier som redan finns (för det nattliga jobbet) */
+async function crawlState(env, url, json) {
+  if (!env || !env.DB) return out(json, { error: "no register" }, 404);
+  await ensureSchema(env.DB);
+  const season = Number(url.searchParams.get("season"));
+  const [a, b] = await env.DB.batch([
+    env.DB.prepare("SELECT ssid, hash FROM series WHERE season = ?").bind(season),
+    env.DB.prepare("SELECT season, done, n, at FROM seasons WHERE season = ?").bind(season),
+  ]);
+  return out(json, { series: (a.results || []).map(x => [x.ssid, x.hash]), season: (b.results || [])[0] || null });
+}
+
+/* POST /ingest : en serie ({season, ssid, name, level, hash, rows:[[pid,tid,team,gp,g,a,u,yob]]})
+   eller en färdig säsong ({season, done:1, n}). Kräver headern x-ingest-key. */
+async function ingest(env, request, json) {
+  if (!env || !env.DB || !env.INGEST_KEY) return out(json, { error: "no register" }, 404);
+  if (request.headers.get("x-ingest-key") !== env.INGEST_KEY) return out(json, { error: "forbidden" }, 403);
+  let b;
+  try { b = await request.json(); } catch (e) { return out(json, { error: "json" }, 400); }
+  const season = Number(b && b.season);
+  if (!Number.isInteger(season) || season < 2000) return out(json, { error: "season" }, 400);
+  await ensureSchema(env.DB);
+  const db = env.DB, now = Date.now();
+  if (b.done) {
+    await db.prepare("INSERT OR REPLACE INTO seasons (season, done, n, at) VALUES (?, 1, ?, ?)").bind(season, Number(b.n) || 0, now).run();
+    return out(json, { ok: true, written: 1 });
+  }
+  const ssid = Number(b.ssid);
+  if (!Number.isInteger(ssid) || ssid <= 0) return out(json, { error: "ssid" }, 400);
+  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const rows = (Array.isArray(b.rows) ? b.rows : [])
+    .filter(r => Array.isArray(r) && Number(r[0]) > 0)
+    .map(r => [num(r[0]), season, ssid, num(r[1]), String(r[2] || "").slice(0, 40), num(r[3]), num(r[4]), num(r[5]), num(r[6]), num(r[7])]);
+  const stmts = [db.prepare("INSERT OR REPLACE INTO series (season, ssid, name, level, n, hash, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(season, ssid, String(b.name || "").slice(0, 120), String(b.level || "").slice(0, 60), rows.length, String(b.hash || ""), now)];
+  for (let i = 0; i < rows.length; i += PER_STMT) {
+    const part = rows.slice(i, i + PER_STMT);
+    stmts.push(db.prepare("INSERT INTO stats (pid, season, ssid, tid, team, gp, g, a, u, yob) VALUES " + part.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ") +
+      " ON CONFLICT (pid, season, ssid, tid) DO UPDATE SET team = excluded.team, gp = excluded.gp, g = excluded.g, a = excluded.a, u = excluded.u, yob = excluded.yob" +
+      " WHERE stats.gp IS NOT excluded.gp OR stats.g IS NOT excluded.g OR stats.a IS NOT excluded.a OR stats.u IS NOT excluded.u OR stats.team IS NOT excluded.team OR stats.yob IS NOT excluded.yob")
+      .bind(...part.flat()));
+  }
+  const res = await db.batch(stmts);
+  // rows_written från D1 (rader som faktiskt skrevs), annars antal skickade rader
+  const w = res.reduce((n, r) => n + (r && r.meta && Number.isFinite(r.meta.rows_written) ? r.meta.rows_written : NaN), 0);
+  return out(json, { ok: true, written: Number.isFinite(w) ? w : rows.length + 1 });
+}

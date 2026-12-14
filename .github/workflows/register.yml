@@ -1,0 +1,25 @@
+name: Karriärregister
+
+# Fyller karriärregistret (D1-databasen bakom Workern) med spelarstatistik för alla juniorserier.
+# Körs varje natt och kan startas för hand under Actions. Gör ingenting förrän hemligheten
+# INGEST_KEY finns (Settings → Secrets and variables → Actions). Loggen visar bara antal.
+on:
+  schedule:
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+
+concurrency: register
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fyll registret
+        run: node scripts/crawl.mjs
+        env:
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}

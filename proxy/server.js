@@ -30,18 +30,21 @@ async function proxy(apiPath, search, res) {
   }
   const sp = new URLSearchParams(search);
   sp.delete("v"); // versionen är bara till för Workerns cache
+  const pid = apiPath === "helpers/getplayers" ? sp.get("pid") : null; // som Workern: bara en spelares rader
+  sp.delete("pid");
+  const one = body => { if (!pid) return body; try { return JSON.stringify({ Players: (JSON.parse(body).Players || []).filter(p => String(p.PlayerID) === pid) }); } catch (e) { return body; } };
   const url = UPSTREAM + apiPath + (sp.toString() ? "?" + sp : "");
   const hit = cache.get(url);
   if (hit && Date.now() - hit.t < CACHE_MS) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-    return res.end(hit.body);
+    return res.end(one(hit.body));
   }
   try {
     const r = await fetch(url, { headers: { accept: "application/json", "user-agent": "lagets-poangliga-proxy" } });
     const body = await r.text();
     if (r.ok) cache.set(url, { t: Date.now(), body });
     res.writeHead(r.status, { "content-type": "application/json; charset=utf-8" });
-    res.end(body);
+    res.end(r.ok ? one(body) : body);
   } catch (e) {
     res.writeHead(502, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: String(e) }));

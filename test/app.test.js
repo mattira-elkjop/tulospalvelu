@@ -12,6 +12,7 @@ const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,
+ careerLoad,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -58,7 +59,8 @@ function makeApp(data, opts = {}) {
       const u = new URL(url), p = u.pathname.replace(/^\/+/, ""), q = Object.fromEntries(u.searchParams);
       calls.push(p);
       let body;
-      if (p === "helpers/getgames") body = [{ Games: data.games }];
+      if (data.tp && data.tp[p]) body = data.tp[p](q);
+      else if (p === "helpers/getgames") body = [{ Games: data.games }];
       else if (p === "helpers/getteamserieroster") body = { Players: data.squad || ROSTER };
       else if (p === "gamereport/getgamereportdata") body = { GamesUpdate: [{ Id: Number(q.gameid) }], GameLogsUpdate: data.reports[q.gameid] || [], GoalkeeperSummary: (data.gk || {})[q.gameid] || [] };
       else if (p === "game/helpers/getsummary") body = { HomeTeamGameRoster: { Players: data.rosters[q.gameid] || [] }, AwayTeamGameRoster: { Players: [] } };
@@ -277,8 +279,9 @@ test("serie med statistik: officiell tabell, hela serien och egna spelares place
   assert.match(A.viewLista(), /Serien 2\/4/);
   A.S.view = "serie";
   let html = A.viewLista();
-  assert.equal((html.match(/class="row own[ "]/g) || []).length, 2, "egna spelare markerade i serielistan");
+  assert.equal((html.match(/class="row tap own"/g) || []).length, 2, "egna spelare markerade i serielistan");
   assert.equal((html.match(/data-a="p-open"/g) || []).length, 2, "egna spelare går att öppna från serielistan");
+  assert.equal((html.match(/data-a="fp-open"/g) || []).length, 2, "andra lags spelare öppnar spelarsidan för scouting");
   assert.match(html, /Hela serien/);
   A.S.sown = true;
   html = A.viewLista();
@@ -652,4 +655,189 @@ test("matchvyn: filter på händelsetyp och spelare", async () => {
   // ny match nollställer filtret
   A.click({ a: "m-open", id: matchByGid(A, 1002).id });
   assert.deepEqual(plain(A.S.mflt), { k: "", p: "" });
+});
+
+/* ---------- följda spelare, karriär och klipp ---------- */
+// Serie med statistik för alla lag (påhittade spelare). 501 spelar i motståndarlaget.
+function statsData() {
+  const d = baseData();
+  d.sub = { playerStatistics: true, showStandings: false, winPoints: 2, serieId: 9 };
+  const sp = (id, last, team, tid, gp, g, a, yob) => ({ PlayerID: id, FirstName: "Testi", LastName: last, TeamAbbrv: team, TeamID: tid, PlayerGames: gp, PlayerGoals: g, PlayerAssists: a, PlayerPenaltyMin: 2, PlayerPlusMinus: 0, Yob: String(yob) });
+  d.players = [sp(501, "MUU", "Borta", OPP, 2, 4, 2, 2013), sp(1, "ALFA", "Hem", TID, 2, 1, 1, 2014), sp(4, "DELTA", "Hem", TID, 1, 1, 0, 2014)];
+  return d;
+}
+
+test("följa spelare: från serielistan, sök bland hämtade serier, sparas bara lokalt", async () => {
+  const A = makeApp(statsData());
+  await A.tpSync(false);
+  A.S.tab = "lista"; A.S.view = "serie";
+  A.click({ a: "fp-open", id: "501" });
+  assert.equal(A.S.fp, 501);
+  let html = A.viewScout(A.scoutInfo(501));
+  assert.match(html, /Testi Muu/);
+  assert.match(html, /Född 2013/);
+  assert.match(html, /☆ Följ spelaren/);
+  assert.match(html, /data-a="fp-team"/, "motståndarlaget kan följas");
+  A.click({ a: "fp-follow", id: "501" });
+  assert.deepEqual(plain(A.FOL.map(f => [f.id, f.t, f.y])), [[501, "Borta", 2013]]);
+  assert.match(JSON.parse(A.store.get("lp_follow"))[0].n, /Muu/, "följlistan sparas i webbläsaren");
+  assert.ok(!A.toCSV().includes("Muu"), "följda spelare hamnar inte i CSV-filen");
+  assert.match(A.viewScout(A.scoutInfo(501)), /★ Följer/);
+  A.click({ a: "fp-back" });
+  assert.equal(A.S.fp, null); assert.equal(A.S.tab, "lista");
+  // sök
+  assert.deepEqual(plain(A.searchPlayers("muu").map(x => x.id)), [501]);
+  assert.deepEqual(plain(A.searchPlayers("testi d").map(x => x.id)), [4]);
+  assert.equal(A.searchPlayers("m").length, 0, "minst två tecken");
+  A.S.q = "alfa"; A.S.tab = "spel";
+  html = A.viewPlayers();
+  assert.match(html, /Följda spelare/);
+  assert.match(html, /data-a="fp-open" data-id="1"/);
+  // det egna lagets spelare: karriär och klipp på spelarsidan
+  const own = A.cur().players.find(p => p.tpid === 1);
+  assert.match(A.viewPlayer(own), /Hämta karriären[\s\S]*Hämta klipp/);
+  // följ motståndarlaget: blir ett nytt lag
+  const n = A.D.seasons.length;
+  A.click({ a: "fp-open", id: "501" });
+  A.click({ a: "fp-team", id: "501" });
+  await new Promise(r => setImmediate(r));
+  assert.equal(A.D.seasons.length, n + 1);
+  assert.deepEqual(plain(A.cur().tp), { season: 2027, ssid: 1, tid: OPP, serieId: 9, flags: { stats: true, standings: false, winPoints: 2 }, abbr: "Borta" });
+});
+
+test("karriär: alla serier på åldersnivån gås igenom, bara spelarens rader, gamla säsonger sparas", async () => {
+  const d = statsData();
+  const A0 = makeApp(d), now = A0.tpSeasonNow(), yob = now - 14;
+  d.players.find(p => p.PlayerID === 501).Yob = String(yob);
+  const seen = { pid: [], levels: [] };
+  d.tp = {
+    "helpers/getlevels": () => [{ LevelID: 1, LevelName: "U14 AA" }, { LevelID: 2, LevelName: "U16 SM-sarja" }, { LevelID: 3, LevelName: "U20 SM-sarja" }, { LevelID: 4, LevelName: "Mestis" }],
+    "helpers/getdistricts": q => (q.levelId === "1" ? [{ DistrictID: 9 }, { DistrictID: 3 }] : []),
+    "serie/helpers/getsubseries": q => { seen.levels.push(q.levelid + ":" + q.districtid); return [{ subSerieId: Number(q.levelid) * 1000 + Number(q.districtid), subSerieName: "Serie " + q.levelid + "/" + q.districtid }]; },
+    "helpers/getplayers": q => {
+      if (q.subSerieId !== "1") seen.pid.push(q.pid); // serie 1 är lagets egen serie (vanlig hämtning)
+      const row = (team, g) => ({ PlayerID: 501, TeamAbbrv: team, TeamID: 7, PlayerGames: 10, PlayerGoals: g, PlayerAssists: 1, PlayerPenaltyMin: 4, Yob: String(yob) });
+      const other = { PlayerID: 999, TeamAbbrv: "X", TeamID: 8, PlayerGames: 1, PlayerGoals: 9, PlayerAssists: 9, PlayerPenaltyMin: 0 };
+      if (q.season === String(now) && q.subSerieId === "1009") return { Players: [row("Borta", 5), other] };
+      if (q.season === String(now - 1) && q.subSerieId === "1003") return { Players: [row("Annat lag", 3)] };
+      if (q.season === String(now) && q.subSerieId === "2000") return { Players: [row("Borta", 1)] };
+      if (q.subSerieId === "1") return { Players: d.players };
+      return { Players: [other] };
+    },
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  A.S.carScope = "all";
+  await A.careerLoad(501);
+  const car = A.SC[501].car;
+  assert.equal(car.y, yob);
+  assert.deepEqual(plain(car.rows.map(r => [r.season, r.ssid, r.t, r.g])), [[now, 1009, "Borta", 5], [now, 2000, "Borta", 1], [now - 1, 1003, "Annat lag", 3]]);
+  assert.deepEqual(plain(car.done.sort()), [now - 2, now - 1, now], "ålder 14, 13 och 12; 11 år hämtas inte");
+  assert.ok(seen.pid.every(x => x === "501"), "Workern får spelarens id (?pid=) och skickar bara hens rader");
+  assert.ok(!seen.levels.some(x => x.startsWith("4:")), "seniorserier ingår inte för en 14-åring");
+  assert.ok(seen.levels.includes("2:0"), "U16 ingår för en 14-åring (spelar uppåt), nivå utan distrikt söks med distrikt 0");
+  assert.ok(!seen.levels.some(x => x.startsWith("3:")), "U20 ingår inte");
+  const html = A.viewScout(A.scoutInfo(501));
+  assert.match(html, /Karriär/);
+  assert.match(html, /Annat lag/);
+  assert.match(html, /Totalt/);
+  // ny hämtning: bara pågående säsong gås igenom igen
+  const before = seen.pid.length;
+  await A.careerLoad(501);
+  const per = seen.pid.length - before;
+  assert.ok(per > 0 && per <= 4, "tidigare säsonger hämtas inte igen (" + per + " anrop)");
+  assert.ok(!JSON.stringify(A.SC).includes("Testi"), "inga namn i karriärdatan");
+});
+
+test("klipp: spelarens mål, assist och utvisningar från Leijonat TV med tidsval", async () => {
+  const d = statsData();
+  const start = Date.parse("2026-10-10T09:55:00Z");
+  const at = s => new Date(start + s * 1000).toISOString();
+  d.ltv = {
+    b: { 1001: [{ id: "b1", extId: "1001", streamStart: new Date(start).toISOString(), cancelled: false }] },
+    ev: { b1: [
+      { eventType: "GOAL", timeInSecs: 100, timeStamp: at(400), actionPlayer: { extId: "1", firstName: "x" }, assistingPlayers: [] },
+      { eventType: "PENALTY", timeInSecs: 300, timeStamp: at(700), actionPlayer: { extId: "1" } },
+      { eventType: "GOAL", timeInSecs: 1500, timeStamp: at(1900), actionPlayer: { extId: "4" }, assistingPlayers: [{ extId: "1" }] },
+      { eventType: "GOAL", timeInSecs: 2500, timeStamp: at(5000), actionPlayer: { extId: "4" }, assistingPlayers: [] },
+    ] },
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  A.S.clipPer = "5";
+  await A.clipsLoad(1);
+  const c = A.SC[1].clips;
+  assert.equal(c.n, 2, "två spelade matcher");
+  assert.equal(c.nb, 1, "en av dem sänd");
+  assert.deepEqual(plain(c.list.map(e => [e.k, e.gt, e.sec])), [["g", 100, 300], ["u", 300, 600], ["a", 1500, 1800]]);
+  assert.ok(!JSON.stringify(c).includes("firstName"), "inga namn sparas");
+  const own = A.cur().players.find(p => p.tpid === 1);
+  const html = A.viewPlayer(own);
+  assert.equal((html.match(/class="clip /g) || []).length, 3);
+  assert.match(html, /leijonat\.tv\/sv\/game\?ext-id=1001&amp;season-id=2027&amp;t=600/);
+  assert.match(html, /3 klipp i 2 matcher/);
+  // tidsval: senaste 1 match ger färre anrop
+  A.S.clipPer = "5";
+  const nb = A.calls.filter(x => x === "broadcast/").length;
+  await A.clipsLoad(4);
+  assert.equal(A.calls.filter(x => x === "broadcast/").length - nb, 2);
+  assert.deepEqual(plain(A.SC[4].clips.list.map(e => e.k)), ["g", "g"]);
+});
+
+test("karriär: registret i Workern används för de säsonger det täcker, resten söks direkt", async () => {
+  const d = statsData();
+  const A0 = makeApp(d), now = A0.tpSeasonNow();
+  const calls = [];
+  d.tp = {
+    career: q => ({
+      rows: [
+        { season: now - 1, ssid: 77, tid: 7, team: "Annat lag", gp: 20, g: 9, a: 4, u: 6, yob: now - 14, sn: "U13 lohko 2" },
+        { season: now - 2, ssid: 66, tid: 7, team: "Annat lag", gp: 18, g: 5, a: 5, u: 0, yob: now - 14, sn: "U12 lohko 1" },
+        { season: now - 3, ssid: 55, tid: 7, team: "X", gp: 1, g: 1, a: 1, u: 0, yob: now - 14, sn: "ej klar" },
+      ],
+      seasons: [{ season: now - 1, done: 1, at: 1 }, { season: now - 2, done: 1, at: 2 }, { season: now - 3, done: 0, at: 3 }],
+    }),
+    "helpers/getlevels": q => { calls.push(q.season); return [{ LevelID: 1, LevelName: "U14 AA" }]; },
+    "helpers/getdistricts": () => [{ DistrictID: 9 }],
+    "serie/helpers/getsubseries": () => [{ subSerieId: 1, subSerieName: "Egen serie" }],
+    "helpers/getplayers": q => (q.pid ? { Players: d.players.filter(p => String(p.PlayerID) === q.pid) } : { Players: d.players }),
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  A.S.carScope = "all";
+  await A.careerLoad(501);
+  const car = A.SC[501].car;
+  assert.deepEqual(plain(calls), [String(now)], "bara pågående säsong söks direkt (ålder 12 = now-2 finns i registret)");
+  assert.deepEqual(plain(car.rows.map(r => [r.season, r.ssid, r.g])), [[now, 1, 4], [now - 1, 77, 9], [now - 2, 66, 5]], "ofärdig säsong i registret används inte");
+  assert.equal(car.y, now - 14, "födelseåret från registret");
+  assert.equal(car.reg.n, 2);
+  assert.match(A.viewScout(A.scoutInfo(501)), /2 säsonger kommer från registret/);
+});
+
+test("karriär: närområdet = serier där klubbarna i spelarens serie spelar, hela landet går att välja", async () => {
+  const d = statsData();
+  const A0 = makeApp(d), now = A0.tpSeasonNow(), yob = now - 13;
+  d.players.find(p => p.PlayerID === 501).Yob = String(yob);
+  const got = [];
+  const team = assoc => ({ TeamAbbrv: "T", TeamAssociationId: assoc });
+  d.tp = {
+    "helpers/getlevels": () => [{ LevelID: 1, LevelName: "U13 Valkoinen" }],
+    "helpers/getdistricts": () => [{ DistrictID: 9 }],
+    "serie/helpers/getsubseries": q => (q.season === String(now) ? [{ subSerieId: 1, subSerieName: "Egen" }, { subSerieId: 2, subSerieName: "Långt bort" }] : [{ subSerieId: 3, subSerieName: "Nära" }, { subSerieId: 4, subSerieName: "Långt bort" }]),
+    "serie/helpers/getstandings": q => ({ Teams: q.subSerieId === "1" || q.subSerieId === "3" ? [team(10), team(11)] : [team(90), team(91)] }),
+    "helpers/getplayers": q => { if (q.pid) got.push(q.season + ":" + q.subSerieId); return { Players: q.pid ? [] : d.players }; },
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  await A.careerLoad(501);
+  assert.deepEqual(plain(got.sort()), [`${now - 1}:3`, `${now}:1`], "bara serier med klubbarna 10/11 hämtas");
+  assert.deepEqual(plain(A.SC[501].car.doneNear.sort()), [now - 1, now]);
+  assert.deepEqual(plain(A.SC[501].car.done), []);
+  // hela landet: tidigare säsong söks igen, nu i alla serier
+  got.length = 0;
+  A.change("car-scope", "all");
+  assert.equal(A.S.carScope, "all");
+  await A.careerLoad(501);
+  assert.deepEqual(plain(got.sort()), [`${now - 1}:3`, `${now - 1}:4`, `${now}:1`, `${now}:2`]);
+  assert.match(A.viewScout(A.scoutInfo(501)), /id="car-scope"[\s\S]*Hela landet/);
 });

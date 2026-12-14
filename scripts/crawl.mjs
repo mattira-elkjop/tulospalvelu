@@ -1,0 +1,104 @@
+// Nattligt jobb: fyller karriärregistret (D1 via Workern) med spelarstatistik för alla juniorserier.
+// Körs av .github/workflows/register.yml. Kan också köras för hand:
+//   INGEST_KEY=... node scripts/crawl.mjs
+//
+// Tulospalvelu svarar 403 på anrop från GitHubs servrar, så allt går via Workern. Tulospalvelu
+// begränsar också antalet anrop (429), så jobbet går långsamt och pausar en minut vid 429.
+// Det får ta timmar: ingen väntar på det.
+//
+// Ordning: pågående säsong först (bara serier som ändrats skrivs), sedan tidigare säsonger bakåt.
+// Tidigare säsonger ändras inte: en serie som redan finns hämtas inte igen, och en säsong som är
+// klar hoppas över helt. Jobbet slutar när tiden (BUDGET_MIN) eller dygnets skrivningar (MAX_ROWS,
+// D1:s gratisgräns är 100 000 rader per dygn) tar slut, och fortsätter nästa natt.
+//
+// Loggen skriver bara antal, aldrig namn (repot och loggarna är publika).
+
+import { pathToFileURL } from "node:url";
+
+const WORKER = (process.env.WORKER || "https://tulospalvelu-proxy.matti-rantakangas.workers.dev/").replace(/\/*$/, "/");
+const KEY = process.env.INGEST_KEY || "";
+const BUDGET_MS = Number(process.env.BUDGET_MIN || 330) * 60e3;
+const MAX_ROWS = Number(process.env.MAX_ROWS || 90000);
+const SEASONS = Number(process.env.SEASONS || 10);
+const MIN_U = 11, MAX_U = 20; // juniornivåer (U11–U20, N-nivåer för flickor)
+
+export const seasonNow = (d = new Date()) => (d.getUTCMonth() >= 4 ? d.getUTCFullYear() + 1 : d.getUTCFullYear());
+export const junior = name => { const m = String(name || "").match(/^[UN]\s?(\d+)/i); return !!m && +m[1] >= MIN_U && +m[1] <= MAX_U; };
+export const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+export const compact = players => (players || []).map(p => [p.PlayerID, p.TeamID, p.TeamAbbrv, p.PlayerGames || 0, p.PlayerGoals || 0, p.PlayerAssists || 0, p.PlayerPenaltyMin || 0, Number(p.Yob) || 0]);
+
+export async function crawl(opts = {}) {
+  const fetchFn = opts.fetch || fetch, sleep = opts.sleep || (ms => new Promise(r => setTimeout(r, ms)));
+  const log = opts.log || console.log, now = opts.season || seasonNow(), t0 = Date.now();
+  const budget = opts.budgetMs ?? BUDGET_MS, maxRows = opts.maxRows ?? MAX_ROWS, nSeasons = opts.seasons ?? SEASONS;
+  const st = { calls: 0, n429: 0, written: 0, gap: opts.gap ?? 1500, last: 0 };
+  const timeUp = () => Date.now() - t0 > budget || st.written >= maxRows;
+
+  async function get(path, params) {
+    for (let i = 0; ; i++) {
+      const w = st.last + st.gap - Date.now();
+      if (w > 0) await sleep(w);
+      st.last = Date.now();
+      const r = await fetchFn(WORKER + path + "?" + new URLSearchParams(params), { headers: { accept: "application/json" } });
+      st.calls++;
+      if (r.status === 429) {
+        st.n429++;
+        if (i >= 10) throw Object.assign(new Error("429"), { status: 429 });
+        st.gap = Math.max(st.gap, 4000);
+        await sleep(60e3);
+        continue;
+      }
+      if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+      return r.json();
+    }
+  }
+  async function post(body) {
+    const r = await fetchFn(WORKER + "ingest", { method: "POST", headers: { "content-type": "application/json", "x-ingest-key": KEY || opts.key }, body: JSON.stringify(body) });
+    if (!r.ok) throw Object.assign(new Error("ingest " + r.status), { ingest: true });
+    const j = await r.json();
+    st.written += j.written || 0;
+  }
+
+  for (let season = now; season > now - nSeasons && !timeUp(); season--) {
+    let state;
+    try { state = await get("crawl-state", { season }); }
+    catch (e) { if (e.status === 404) { log("Registret är inte kopplat till Workern (ingen D1-databas). Inget att göra."); return st; } throw e; }
+    if (season < now && state.season && state.season.done) { log(`Säsong ${season}: klar sedan tidigare`); continue; }
+    const have = new Map(state.series || []);
+    const levels = ((await get("helpers/getlevels", { season })) || []).filter(l => junior(l.LevelName));
+    const subs = [];
+    for (const l of levels) {
+      if (timeUp()) break;
+      const ds = (await get("helpers/getdistricts", { season, levelId: l.LevelID })) || [];
+      for (const d of ds.length ? ds.map(x => x.DistrictID) : [0])
+        for (const x of (await get("serie/helpers/getsubseries", { season, levelid: l.LevelID, districtid: d })) || [])
+          if (!subs.some(o => o.id === x.subSerieId)) subs.push({ id: x.subSerieId, name: x.subSerieName, level: l.LevelName });
+    }
+    let done = 0, saved = 0, same = 0, fail = 0, rows = 0;
+    for (const sub of subs) {
+      if (timeUp()) break;
+      if (season < now && have.has(sub.id)) { same++; done++; continue; }
+      try {
+        const d = await get("helpers/getplayers", { season, subSerieId: sub.id, type: 0, teamid: 0, nop: 9999, lang: "fi" });
+        const R = compact(d && d.Players);
+        const hash = fnv(JSON.stringify(R));
+        if (have.get(sub.id) === hash) { same++; done++; continue; }
+        await post({ season, ssid: sub.id, name: sub.name, level: sub.level, hash, rows: R });
+        saved++; done++; rows += R.length;
+      } catch (e) {
+        if (e.ingest) throw e;
+        fail++;
+      }
+    }
+    const complete = done === subs.length && levels.length > 0;
+    if (complete) await post({ season, done: 1, n: subs.length });
+    log(`Säsong ${season}: ${levels.length} nivåer, ${subs.length} serier, ${saved} sparade (${rows} rader), ${same} oförändrade, ${fail} fel${complete ? ", klar" : ", fortsätter nästa gång"}`);
+  }
+  log(`Totalt: ${st.calls} anrop, ${st.n429} gånger 429, ${st.written} skrivna rader, ${Math.round((Date.now() - t0) / 60e3)} min`);
+  return st;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (!KEY) { console.log("INGEST_KEY saknas (hemlighet i GitHub). Registret är inte uppsatt ännu, så jobbet gör inget."); process.exit(0); }
+  crawl().catch(e => { console.error("Fel: " + e.message); process.exit(1); });
+}
