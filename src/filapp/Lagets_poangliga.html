@@ -1086,7 +1086,7 @@ function sheetTimeline(m){
       sub=e.x==="change"?`${who(e.nr,e.n)} ${T("in för","tilalle")} #${e.pnr}`:e.x==="out"?T("Extra utespelare","Lisähyökkääjä"):who(e.nr,e.n);
       right=`<span class="tag">${T("MV","MV")}</span>`;
     }
-    const v=S.shot?null:ltvSec(m,e),play=v!=null?`<a class="ltv" href="${esc(ltvUrl(m,v))}" target="_blank" rel="noopener" title="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}" aria-label="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}">${ic("play")}</a>`:"";
+    const v=S.shot?null:ltvSec(m,e),play=v!=null?`<a class="ltv" href="${esc(ltvUrl(m,v))}"${ltvTarget(ltvUrl(m,v))} title="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}" aria-label="${T("Se på Leijonat TV","Katso Leijonat TV:ssä")}">${ic("play")}</a>`:"";
     out+=`<div class="tl ${e.s}${mine?" own":""}${cls}"><div class="tt">${mmss(e.t)}</div>${logo(team,"s")}<div class="tb"><b>${main}</b>${sub?`<small>${sub}</small>`:""}${btn?`<div style="margin-top:6px">${btn}</div>`:""}</div><div class="tr">${right}${play}</div></div>`;
   });
   if(lastP)out+="</div>";
@@ -1153,7 +1153,7 @@ function viewMatch(m){
     const body=tab==="ev"?evFilters(m)+sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m);
     const tv=m.ltv&&m.ltv.id,clips=tv&&tab==="ev"&&(m.sheet.ev||[]).some(e=>ltvSec(m,e)!=null);
     const tvNote=clips?`<p class="note">${T("▶ öppnar videon på Leijonat TV strax före händelsen. Kräver inloggning och prenumeration.","▶ avaa videon Leijonat TV:ssä hetkeä ennen tapahtumaa. Vaatii kirjautumisen ja tilauksen.")}</p>`:"";
-    const tvLink=tv?`<a href="${esc(ltvUrl(m))}" target="_blank" rel="noopener">${T("Se på Leijonat TV ↗","Katso Leijonat TV:ssä ↗")}</a>`:"";
+    const tvLink=tv?`<a href="${esc(ltvUrl(m))}"${ltvTarget(ltvUrl(m))}>${T("Se på Leijonat TV ↗","Katso Leijonat TV:ssä ↗")}</a>`:"";
     const pmHint=s.pm&&tab==="ev"&&!s.goals.concat(s.ga).some(x=>x.mid===m.id&&x.ice.length)?`<p class="note info1">${T("Tryck på På isen vid ett mål för att fylla i +/-.","Täytä +/- painamalla maalin kohdalla Jäällä.")}</p>`:"";
     return back+matchHeader(m,[tvLink,tpl].filter(Boolean).join(""))+tabs+(S.ev?editor(m):"")+pmHint+body+tvNote+footer;
   }
@@ -1568,7 +1568,22 @@ function ltvCheck(m){
     .then(()=>{ltvBusy.delete(m.id);persist();if(S.mid===m.id)render()});
 }
 /* Länk till matchen på Leijonat TV, med starttid i sekunder om den finns. */
-function ltvUrl(m,sec){const s=cur();return ltvLink(m.gid,s.tp?s.tp.season:"",sec)}
+function ltvUrl(m,sec){const s=cur();return ltvHref(m.ltv&&m.ltv.id,m.gid,s.tp?s.tp.season:"",sec)}
+/* Länk till en sändning: Leijonat TV:s egen delningsform /{lang}/game/{broadcastId}?t= när sändningens id
+   är känt (den form Leijonat TV själv delar och därför öppnar), annars sökvägen med tulospalvelus match-ID.
+   På Android en intent-länk till Leijonat TV-appen (com.livearena.fiha.play): en vanlig länk från en
+   installerad webbapp öppnas i webbläsaren och når aldrig appen. Saknas appen, eller kan den inte öppna
+   adressen, går Chrome till webbadressen (browser_fallback_url). */
+const LTV_PKG="com.livearena.fiha.play";
+const isAndroid=()=>typeof navigator!=="undefined"&&/android/i.test(navigator.userAgent||"");
+function ltvHref(bid,gid,season,sec){
+  const web=bid?`${LTV_SITE}${LANG==="fi"?"fi":"sv"}/game/${encodeURIComponent(bid)}${sec!=null?"?t="+sec:""}`:ltvLink(gid,season,sec);
+  if(!isAndroid())return web;
+  const u=web.replace(/^https:\/\//,"");
+  return `intent://${u}#Intent;scheme=https;package=${LTV_PKG};S.browser_fallback_url=${encodeURIComponent(web)};end`;
+}
+/* target bara för vanliga webblänkar: en intent-länk lämnar inte sidan */
+const ltvTarget=h=>/^intent:/.test(h)?"":' target="_blank" rel="noopener"';
 const ltvLink=(gid,season,sec)=>`${LTV_SITE}${LANG==="fi"?"fi":"sv"}/game?ext-id=${encodeURIComponent(gid)}&season-id=${encodeURIComponent(season)}${sec!=null?"&t="+sec:""}`;
 const ltvSec=(m,e)=>m.ltv&&m.ltv.t&&(e.k==="g"||e.k==="u")?m.ltv.t[e.k+e.t]:undefined;
 
@@ -2336,7 +2351,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="4599f1c0cf30";
+const APP_V="995eacc9854f";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
@@ -2637,7 +2652,7 @@ async function clipsLoad(id){
             const ap=e.actionPlayer||{},gt=Number(e.timeInSecs);
             const kind=e.eventType==="GOAL"?(String(ap.extId)===me?"g":(e.assistingPlayers||[]).some(p=>String(p.extId)===me)?"a":"")
               :e.eventType==="PENALTY"&&String(ap.extId)===me?"u":"";
-            if(kind&&Number.isFinite(gt))list.push({gid:g.gid,s:g.season,d:g.date,o:g.opp,k:kind,gt,sec:t[(kind==="u"?"u":"g")+gt]});
+            if(kind&&Number.isFinite(gt))list.push({gid:g.gid,b:b.id,s:g.season,d:g.date,o:g.opp,k:kind,gt,sec:t[(kind==="u"?"u":"g")+gt]});
           });
         }
       }catch(e){if(!err)err=e.message}
@@ -2722,7 +2737,7 @@ function clipsCard(x){
   else if(c){
     const KN={g:T("Mål","Maali"),a:T("Assist","Syöttö"),u:T("Utvisning","Jäähy")},byG=[];
     c.list.forEach(e=>{let g=byG.find(o=>o.gid===e.gid);if(!g)byG.push(g={gid:e.gid,d:e.d,o:e.o,ev:[]});g.ev.push(e)});
-    body=byG.map(g=>`<div class="clipg"><div class="cgh"><span>${esc(cap1(fmtDate(g.d,true)))}</span> · ${T("mot","vs")} ${esc(g.o||"–")}</div>${g.ev.map(e=>`<a class="clip ${e.k}" href="${esc(ltvLink(e.gid,e.s,e.sec))}" target="_blank" rel="noopener"><span class="ltv">${ic("play")}</span><b>${KN[e.k]}</b><span class="mu">${mmss(e.gt)}</span></a>`).join("")}</div>`).join("")
+    body=byG.map(g=>`<div class="clipg"><div class="cgh"><span>${esc(cap1(fmtDate(g.d,true)))}</span> · ${T("mot","vs")} ${esc(g.o||"–")}</div>${g.ev.map(e=>`<a class="clip ${e.k}" href="${esc(ltvHref(e.b,e.gid,e.s,e.sec))}"${ltvTarget(ltvHref(e.b,e.gid,e.s,e.sec))}><span class="ltv">${ic("play")}</span><b>${KN[e.k]}</b><span class="mu">${mmss(e.gt)}</span></a>`).join("")}</div>`).join("")
       +`<p class="note">${T(`${c.list.length} klipp i ${c.n} matcher (${c.nb} sända).`,`${c.list.length} klippiä ${c.n} ottelusta (${c.nb} lähetetty).`)}</p>`;
   }
   return `<div class="card"><h2>${T("Klipp från Leijonat TV","Klipit Leijonat TV:stä")}</h2>${c?"":`<p class="note" style="margin:0">${T("Spelarens mål, assist och utvisningar som videoklipp. Kräver prenumeration på Leijonat TV.","Pelaajan maalit, syötöt ja jäähyt videoklippeinä. Vaatii Leijonat TV -tilauksen.")}</p>`}${body}${ctl}</div>`;

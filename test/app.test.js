@@ -50,7 +50,7 @@ function makeApp(data, opts = {}) {
   const ctx = {
     console, URL, URLSearchParams, Blob: class {}, File: class {},
     localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
-    navigator: { language: opts.lang || "sv" },
+    navigator: { language: opts.lang || "sv", userAgent: opts.ua || "" },
     location: { protocol: "https:", hostname: "example.test", origin: "https://example.test" },
     window: { scrollY: 0, scrollTo() {} },
     document: { querySelector: () => el, addEventListener: (type, fn) => (listeners[type] = listeners[type] || []).push(fn), activeElement: null, body: { classList: { toggle() {} } }, documentElement: { lang: "" }, title: "", getElementById: () => null, createElement: () => ({}) },
@@ -656,7 +656,7 @@ test("matchvyn: ▶-länkar till Leijonat TV för mål och utvisningar", async (
   assert.ok(!JSON.stringify(m.ltv).includes("ska inte sparas"), "inga namn sparas");
   const html = A.viewMatch(m);
   assert.equal((html.match(/class="ltv"/g) || []).length, 3, "två mål och en utvisning får länk, målet i period 2 saknar händelse");
-  assert.match(html, /leijonat\.tv\/sv\/game\?ext-id=1001&amp;season-id=2027&amp;t=300/);
+  assert.match(html, /leijonat\.tv\/sv\/game\/b1\?t=300"/, "delningsformen med sändningens id");
   assert.match(html, /Se på Leijonat TV ↗/);
   // gammal match hämtas inte igen
   const n = A.calls.filter(c => c === "broadcast/").length;
@@ -860,7 +860,7 @@ test("klipp: spelarens mål, assist och utvisningar från Leijonat TV med tidsva
   const own = A.cur().players.find(p => p.tpid === 1);
   const html = A.viewPlayer(own);
   assert.equal((html.match(/class="clip /g) || []).length, 3);
-  assert.match(html, /leijonat\.tv\/sv\/game\?ext-id=1001&amp;season-id=2027&amp;t=600/);
+  assert.match(html, /leijonat\.tv\/sv\/game\/b1\?t=600"/);
   assert.match(html, /3 klipp i 2 matcher/);
   // tidsval: senaste 1 match ger färre anrop
   A.S.clipPer = "5";
@@ -1093,4 +1093,15 @@ test("förbered matchen: insikter och statistik mot motståndaren", async () => 
   assert.match(h, /Mot Borta i år/);
   A.setLang("fi");
   assert.match(A.previewCard(g, false, true), /Ennen ottelua/);
+});
+
+test("Leijonat TV: Android får en intent-länk till appen med webbadressen som reserv", async () => {
+  const A = makeApp(baseData(), { ua: "Mozilla/5.0 (Linux; Android 14; Pixel 7)" });
+  await A.tpSync(false);
+  const m = matchByGid(A, 1001);
+  m.ltv = { at: Date.now(), v: 2, id: "b1", t: { g200: 300 } };
+  A.setMid(m.id);
+  const html = A.viewMatch(m);
+  assert.match(html, /href="intent:\/\/www\.leijonat\.tv\/sv\/game\/b1#Intent;scheme=https;package=com\.livearena\.fiha\.play;S\.browser_fallback_url=https%3A%2F%2Fwww\.leijonat\.tv%2Fsv%2Fgame%2Fb1;end">Se på Leijonat TV/);
+  assert.doesNotMatch(html, /intent:[^"]*" target=/, "intent-länkar öppnas inte i en ny flik");
 });
