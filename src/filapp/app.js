@@ -146,21 +146,30 @@ function logo(name,cls){
   return `<span class="lg${cls?" "+cls:""}" style="--h:${hueOf(name)}" aria-hidden="true"><i>${esc(teamIni(name))}</i>${img?`<img src="${esc(TP_IMG+img)}" alt="" loading="lazy" onerror="this.remove()">`:""}</span>`;
 }
 
-/* Utvisningsorsaker: protokollet har finska och engelska. På svenska översätts de vanligaste. */
-const PEN_SV={"tripping":"Fällning","slashing":"Slag med klubban","hooking":"Hakning","roughing":"Ruffning","interference":"Obstruktion","interference on skater":"Obstruktion",
-  "interference on goalkeeper":"Obstruktion mot målvakt","goalkeeper interference":"Obstruktion mot målvakt","high sticking":"Hög klubba","high-sticking":"Hög klubba","holding":"Fasthållning","holding the stick":"Fasthållning av klubba",
-  "cross-checking":"Crosscheck","cross checking":"Crosscheck","boarding":"Boarding","charging":"Charging","elbowing":"Armbåge","kneeing":"Knä","checking from behind":"Tackling bakifrån",
-  "check to the head or neck":"Tackling mot huvud eller nacke","checking to the head":"Tackling mot huvudet","head contact":"Tackling mot huvudet","body checking":"Tackling","illegal check":"Otillåten tackling","illegal hit":"Otillåten tackling","checking to the head or neck":"Tackling mot huvud eller nacke","too many players":"För många spelare på isen","kicking":"Sparkning",
-  "too many men":"För många spelare på isen","too many men on the ice":"För många spelare på isen","delay of game":"Fördröjning av spelet","delaying the game":"Fördröjning av spelet",
-  "unsportsmanlike conduct":"Osportsligt uppträdande","misconduct":"Personligt straff","game misconduct":"Matchstraff","match penalty":"Matchstraff","diving":"Filmning","embellishment":"Filmning",
-  "spearing":"Spjutning","butt-ending":"Klubbtopp","butt ending":"Klubbtopp","closing hand on puck":"Stängd hand om pucken","broken stick":"Bruten klubba","abuse of officials":"Ovårdat uppträdande mot domare",
-  "fighting":"Slagsmål","clipping":"Låg tackling","illegal equipment":"Otillåten utrustning","throwing equipment":"Kastad utrustning","leaving the bench":"Lämnar spelarbänken","instigator":"Anstiftare"};
+/* Utvisningsorsaker: protokollet har finska och engelska. Svenska namn från Svenska Ishockeyförbundets
+   lista över utvisningskoder (engelska och svenska, historical.stats.swehockey.se/0203/html/fm/page0031.html).
+   Saknas namnet där används namnet i förbundets regelbok (Spelregler för ishockey 2025/2026), som för
+   nyare regler är engelskt (Illegal hit, Interference on the goalkeeper, Misconduct penalty m.fl.). */
+const PEN_SV={"tripping":"Slag på skridsko","slashing":"Slag med klubban","hooking":"Hakning","roughing":"Hårt spel",
+  "interference":"Hindra spelare","interference on skater":"Hindra spelare","interference on goalkeeper":"Interference on the goalkeeper","goalkeeper interference":"Interference on the goalkeeper",
+  "high sticking":"Hög klubba","high-sticking":"Hög klubba","highsticking":"Hög klubba","holding":"Fasthållning","holding the stick":"Fasthållning av klubban","holding the mask":"Fasthållning av galler",
+  "cross-checking":"Tackling med klubban","cross checking":"Tackling med klubban","crosschecking":"Tackling med klubban","boarding":"Tackling mot sargen","charging":"Otillåten tackling",
+  "elbowing":"Armbågstackling","kneeing":"Knätackling","checking from behind":"Tackling i ryggen",
+  "checking to the head or neck":"Tackling mot huvudet eller nacken","check to the head or neck":"Tackling mot huvudet eller nacken","checking to the head":"Tackling mot huvudet eller nacken","illegal check to the head":"Tackling mot huvudet eller nacken",
+  "too many players":"För många spelare på isen","too many players on the ice":"För många spelare på isen","too many men":"För många spelare på isen","too many men on the ice":"För många spelare på isen",
+  "kicking":"Sparka spelare","kicking a player":"Sparka spelare","attempt to kick":"Försök att sparka","delay of game":"Fördröjande av spelet","delaying the game":"Fördröjande av spelet",
+  "unsportsmanlike conduct":"Osportsligt uppträdande","abuse of officials":"Olämpligt uppförande","misconduct":"Misconduct penalty",
+  "butt-ending":"Butt ending","butt ending":"Butt ending","broken stick":"Trasig klubba","fighting":"Slagsmål","fisticuffs":"Slagsmål","clipping":"Låg tackling",
+  "head-butting":"Skallning","headbutting":"Skallning","illegal equipment":"Felaktig utrustning","illegal stick":"Felaktig klubba","dangerous equipment":"Farlig utrustning",
+  "throwing a stick":"Kastad klubba","leaving the bench":"Lämna spelarbåset","leaving players bench":"Lämna spelarbåset","leaving penalty bench":"Lämna utvisningsbåset",
+  "handling the puck":"Felaktig handstoppning","handling the puck with the hands":"Felaktig handstoppning","closing hand on puck":"Felaktig handstoppning",
+  "falling on the puck":"Felaktig blockering","displacing the net":"Flyttad målbur","refusing to start play":"Vägra att börja spela","illegal substitution":"Felaktigt spelarbyte","change of players":"Felaktigt spelarbyte"};
 function penReason(r){
   if(!r)return "";
   if(LANG==="fi")return r.fi||r.en||"";
   const en=String(r.en||r.fi||"").trim(),ps=en.match(/^PS Cause:\s*(.*)$/i),core=(ps?ps[1]:en).trim();
   const sv=PEN_SV[core.toLowerCase()]||core;
-  return ps?"Straffslag efter "+sv.toLowerCase():sv;
+  return ps?"Straffslag, orsak: "+sv.toLowerCase():sv;
 }
 
 /* ---------- filter ---------- */

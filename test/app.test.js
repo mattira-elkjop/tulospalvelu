@@ -11,7 +11,7 @@ const SRC = fs.readFileSync(path.join(__dirname, "..", "src", "filapp", "app.js"
 const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
- views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,
+ views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
@@ -1104,4 +1104,17 @@ test("Leijonat TV: Android får en intent-länk till appen med webbadressen som 
   const html = A.viewMatch(m);
   assert.match(html, /href="intent:\/\/www\.leijonat\.tv\/sv\/game\/b1#Intent;scheme=https;package=com\.livearena\.fiha\.play;S\.browser_fallback_url=https%3A%2F%2Fwww\.leijonat\.tv%2Fsv%2Fgame%2Fb1;end">Se på Leijonat TV/);
   assert.doesNotMatch(html, /intent:[^"]*" target=/, "intent-länkar öppnas inte i en ny flik");
+});
+
+test("utvisningsorsaker: förbundets svenska namn, finska från protokollet", () => {
+  const A = makeApp(baseData());
+  const r = (en, fi) => ({ en, fi });
+  assert.equal(A.penReason(r("Hooking", "Koukkaaminen")), "Hakning");
+  assert.equal(A.penReason(r("Tripping", "Kampitus")), "Slag på skridsko");
+  assert.equal(A.penReason(r("Interference on Skater", "Estäminen")), "Hindra spelare");
+  assert.equal(A.penReason(r("Cross-Checking", "Poikittainen maila")), "Tackling med klubban");
+  assert.equal(A.penReason(r("Illegal Hit", "Sääntöjen vastainen taklaus")), "Illegal Hit", "regelbokens namn när listan saknar ett svenskt");
+  assert.equal(A.penReason(r("PS Cause: Hooking", "RL Syy: Koukkaaminen")), "Straffslag, orsak: hakning");
+  A.setLang("fi");
+  assert.equal(A.penReason(r("Hooking", "Koukkaaminen")), "Koukkaaminen");
 });
