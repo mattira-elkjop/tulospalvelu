@@ -22,7 +22,8 @@ src/filapp/js/*.js                all logik (redigera här), slås ihop i namnor
                                     030-statistik, 040-listor (vyer, serien, lagsida), 050-spelare,
                                     060-matchvy, 070-csv, 080-tulospalvelu (+ Leijonat TV), 090-schema
                                     (schema, jämförelser, matchförberedelse), 100-handelser, 110-dela
-                                    (PWA, dela som bild, uppdatering), 120-scouting, 900-klick (sist: start)
+                                    (PWA, dela som bild, uppdatering), 120-scouting, 130-analys,
+                                    135-info (förklaringar), 900-klick (sist: start)
 scripts/app-source.js             slår ihop js-filerna för testerna och live-check
 src/filapp/Lagets_poangliga.html  HTML + CSS, koden klistras in av build.py
 src/filapp/build.py               python src/filapp/build.py
@@ -33,7 +34,7 @@ scripts/live-check.js             daglig kontroll mot riktiga tulospalvelu (GitH
 scripts/crawl.mjs                 nattligt jobb som fyller karriärregistret (GitHub Actions)
 scripts/protocol.mjs              spelarrader per match ur protokoll och laguppställning (U13)
 .github/workflows/test.yml         tester vid varje push + kontroll att index.html är byggd
-.github/workflows/live-check.yml   live-check varje måndag 04:15 UTC (mejl vid fel)
+.github/workflows/live-check.yml   live-check varje måndag 04:15 UTC (mejl vid fel, ärende vid nytt)
 .github/workflows/register.yml     karriärregistret varje natt 00:30 UTC (gör inget utan hemligheten INGEST_KEY)
 manifest.webmanifest, sw.js, icons/  installerbar app (PWA)
 wrangler.toml                     driftsättning av Workern från GitHub (Workers Builds)
@@ -77,6 +78,7 @@ Av som standard (`S.adv`, `lp_adv`, per enhet, inte i CSV, räknas inte som ospa
 
 - **Jämfört med jämnåriga** (`pctCard`, scoutsidan och spelarsidan): percentil för poäng, mål och assist per match per säsong och nivå. Gruppen: samma säsong, nivå (`LevelName`) och födelseår, och samma position där serielistan anger den (bara de högsta nivåerna). Minst 5 matcher, inga målvakter, gruppen minst 30 spelare (annars hela årskullen, sedan hela nivån). Säsongen på en nivå = summan av nivåns delserier (alkusarja, jatkosarja, mitalipelit). Percentil = andelen med lägre värde + halva andelen med samma (mittrang). Födelsekvartalet visas ("2:a kvartalet (apr–jun)"). Kommer från registret (`career` ger `pct` och `q`), sparas i `lp_scout` (`car.pct`, `car.q`).
 - **Genombrott** (`brkCard`, under Spelare): spelare vars percentil för poäng per match steg minst 30 mer än väntat och är minst 70 nu, minst 8 matcher båda säsongerna. Väntat = medianändringen för spelare med samma nivåbyte och liknande percentil förra säsongen (steg om 25), annars samma nivåbyte, annars samma byte av åldersklass (U-talet), annars bara percentilsteget (minst 10 spelare). Båda säsongerna måste vara jämförda med jämnåriga (inte hela nivån). Analys 2025 → 2026 (9 170 spelare): nivåbytet flyttar medianen −56 till +38 och percentilen dras mot mitten (+17 underifrån, −11 uppifrån), därför det väntade. Utan det var 10 % av spelarna "genombrott", de flesta efter att ha flyttat ned en nivå. Nu ca 5–6 % (513 av 9 170), ca 25 per nivå. Val av nivå (`S.brkLv`, `lp_brklv`, först det egna lagets nivå) och säsong (pågående och förra). Namnen hämtas när listan visas (`brkNames`): serielistan med `pid` (Workern), för serier utan statistik (`r[14]`) `getsubserie` + lagets trupp. Namnen sparas inte. Spelarna läggs i `EXT` så att scoutsidan kan öppnas. Workern utan register (404): kortet visas inte.
+- **Förklaringar** (`135-info.js`, `INFO`, `infoBtn`, `infoLbl`, `infoSheet`): ett litet (i) i rubriken på varje avancerat kort (och på Karriär) och prickat understrukna rader öppnar en ruta nedifrån med *Vad det visar*, *Varifrån*, *Så räknas det* och *Användning* för varje mått. Raden man tryckte på markeras och rullas fram (`S.info={k,m}`, stängs med Stäng, tryck utanför eller Esc). Under Inställningar finns "Vad betyder siffrorna?" med alla avancerade mått (`INFO_ALL`). Inga knappar på skärmbilder och delade bilder (`S.shot`). Texterna är skrivna för föräldrar och ledare utan förkunskaper: inga interna begrepp (registret, Workern, protokollformat). Ett test kontrollerar att varje (i) och rad har en förklaring på båda språken och att de interna orden inte förekommer. Nytt mått = ny post i `INFO` och `infoLbl`/`advTag(k)` på kortet.
 - Omräkning mellan nivåer (U14 Valkoinen = x i U15 AA) är avstådd: nivåernas namn byts mellan säsongerna och felet var för stort (median 26 %, 80:e percentilen 42 %).
 
 Ej tillgängligt (kontrollerat 2026-12-16): vem som drog på sig en utvisning. `SufferLinkID`/`SuffererJersey` är spelaren som **sitter av** utvisningen (samma som den utvisade i 19 av 22, annars lagstraff eller en lagkamrat som sitter av). Skott, tekningar, istid och byten per spelare (`getsummary` `Shots`, `WinFO`/`LossFO`, `Toi`, `Shifts`) fylls bara i för U20 SM-sarja, några dagar efter matchen. Alla andra juniorserier har dem tomma.

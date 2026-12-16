@@ -38,7 +38,7 @@ function ppSecs(x){
   return r?[Number(r[1])*60+Number(r[2]),Number(r[3])*60+Number(r[4])]:null;
 }
 const fmtMS=sec=>{sec=Math.round(sec||0);return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")};
-const advTag=()=>` <span class="advt">${T("Avancerat","Edistynyt")}</span>`;
+const advTag=k=>` <span class="advt">${T("Avancerat","Edistynyt")}</span>`+(k?infoBtn(k):"");
 /* Länk som slår på avancerad analys (visas när den är avstängd) */
 const advLink=()=>S.shot?"":`<p class="advlink"><button class="link" data-a="adv-on">${T("Avancerad analys","Edistynyt analytiikka")} ›</button></p>`;
 
@@ -94,26 +94,27 @@ function advTeam(ms){
 }
 function advTeamCards(ms){
   const R=advTeam(ms),s=cur(),own=esc(s.tp&&s.tp.abbr||s.lag),opp=T("Motst.","Vast."),cards=[];
-  const kpi=(v,l,sub)=>`<div class="kpi"><b>${v}</b><span>${l}</span>${sub?`<small>${sub}</small>`:""}</div>`;
+  const kpi=(v,l,sub,m)=>`<div class="kpi"><b>${v}</b><span>${m?infoLbl("ppt",m,l):l}</span>${sub?`<small>${sub}</small>`:""}</div>`;
   const per10=(g,sec)=>sec?(g*600/sec).toFixed(1).replace(".",","):"–";
   if(R.pp.gp&&(R.pp.sec||R.pp.secA)){
-    cards.push(`<div class="card"><h2>${T("Powerplay och boxplay i tid","Yli- ja alivoima ajassa")}${advTag()}</h2>
-      <div class="kpis two">${kpi(fmtMS(R.pp.sec/R.pp.gp),T("Powerplay per match","Ylivoimaa per ottelu"),T(`${R.pp.g} mål på ${fmtMS(R.pp.sec)}`,`${R.pp.g} maalia ajassa ${fmtMS(R.pp.sec)}`))}${kpi(fmtMS(R.pp.secA/R.pp.gp),T("Boxplay per match","Alivoimaa per ottelu"),T(`${R.pp.ga} insläppta på ${fmtMS(R.pp.secA)}`,`${R.pp.ga} päästettyä ajassa ${fmtMS(R.pp.secA)}`))}</div>
-      <div class="kpis two" style="margin-top:6px">${kpi(per10(R.pp.g,R.pp.sec),T("Mål per 10 min powerplay","Maalia / 10 min ylivoimaa"))}${kpi(per10(R.pp.ga,R.pp.secA),T("Insläppta per 10 min boxplay","Päästettyä / 10 min alivoimaa"))}</div>
-      <p class="note">${T(`Tiden i powerplay enligt protokollen (${R.pp.gp} matcher). Mål per tid är rättvisare än per tillfälle, eftersom ett mål avslutar utvisningen.`,`Ylivoima-aika pöytäkirjoista (${R.pp.gp} ottelua). Maalit ajassa on reilumpi mittari kuin tilanteittain, koska maali päättää jäähyn.`)}</p></div>`);
+    cards.push(`<div class="card"><h2>${T("Powerplay och boxplay i tid","Yli- ja alivoima ajassa")}${advTag("ppt")}</h2>
+      <div class="kpis two">${kpi(fmtMS(R.pp.sec/R.pp.gp),T("Powerplay per match","Ylivoimaa per ottelu"),T(`${R.pp.g} mål på ${fmtMS(R.pp.sec)}`,`${R.pp.g} maalia ajassa ${fmtMS(R.pp.sec)}`),"pp")}${kpi(fmtMS(R.pp.secA/R.pp.gp),T("Boxplay per match","Alivoimaa per ottelu"),T(`${R.pp.ga} insläppta på ${fmtMS(R.pp.secA)}`,`${R.pp.ga} päästettyä ajassa ${fmtMS(R.pp.secA)}`),"bp")}</div>
+      <div class="kpis two" style="margin-top:6px">${kpi(per10(R.pp.g,R.pp.sec),T("Mål per 10 min powerplay","Maalia / 10 min ylivoimaa"),"","pp10")}${kpi(per10(R.pp.ga,R.pp.secA),T("Insläppta per 10 min boxplay","Päästettyä / 10 min alivoimaa"),"","bp10")}</div>
+      <p class="note">${T(`Tiden med en spelare mer eller mindre på isen, enligt matchprotokollen (${R.pp.gp} matcher).`,`Aika yhdellä pelaajalla enemmän tai vähemmän jäällä otteluiden pöytäkirjojen mukaan (${R.pp.gp} ottelua).`)}</p></div>`);
   }
   const P=R.pen;
   if(P.gp&&(P.n[0]||P.n[1])){
-    const row=(l,v)=>`<tr><td>${l}</td><td>${v[0]}</td><td>${v[1]}</td></tr>`;
+    const row=(l,v,k,m)=>`<tr><td>${k?infoLbl(k,m,l):l}</td><td>${v[0]}</td><td>${v[1]}</td></tr>`;
     const cats=PEN_CATS().filter(([k])=>P.cats[k][0]||P.cats[k][1]).map(([k,l])=>row(l,P.cats[k])).join("");
     const pers=P.per.map((v,i)=>v?row(i<3?T("Period ","Erä ")+(i+1):T("Förlängning","Jatkoaika"),v):"").join("");
-    cards.push(`<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag()}</h2><table class="pt"><thead><tr><th></th><th>${own}</th><th>${opp}</th></tr></thead><tbody>
-      ${cats}<tr class="ps"><td colspan="3">${T("Per match","Per ottelu")}</td></tr>${row(T("Utvisningar (2–5 min)","Jäähyt (2–5 min)"),[avg(P.n[0],P.gp),avg(P.n[1],P.gp)])}
-      ${P.big[0]||P.big[1]?row(T("Personliga straff (10–20 min)","Henkilökohtaiset (10–20 min)"),P.big):""}</tbody></table>
-      <p class="note">${T(`Räknat på utvisningar som ger powerplay (2–5 min), ${P.gp} matcher.`,`Laskettu ylivoiman tuovista jäähyistä (2–5 min), ${P.gp} ottelua.`)}</p></div>`);
-    cards.push(`<div class="card"><h2>${T("När utvisningarna kommer","Milloin jäähyt tulevat")}${advTag()}</h2><table class="pt"><thead><tr><th></th><th>${own}</th><th>${opp}</th></tr></thead><tbody>
-      ${pers}${row(T("Sista 2 min av en period","Erän 2 viimeistä minuuttia"),P.last2)}
-      <tr class="ps"><td colspan="3">${T("Lagets eget läge","Joukkueen oma tilanne")}</td></tr>${row(T("I ledning","Johdossa"),P.state.lead)}${row(T("Oavgjort","Tasan"),P.state.tie)}${row(T("I underläge","Tappiolla"),P.state.trail)}</tbody></table></div>`);
+    cards.push(`<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag("pen")}</h2><table class="pt"><thead><tr><th>${infoLbl("pen","cats",T("Typ","Tyyppi"))}</th><th>${own}</th><th>${opp}</th></tr></thead><tbody>
+      ${cats}<tr class="ps"><td colspan="3">${T("Per match","Per ottelu")}</td></tr>${row(T("Utvisningar (2–5 min)","Jäähyt (2–5 min)"),[avg(P.n[0],P.gp),avg(P.n[1],P.gp)],"pen","avg")}
+      ${P.big[0]||P.big[1]?`<tr class="ps"><td colspan="3">${T("Totalt","Yhteensä")}</td></tr>${row(T("Personliga straff (10–20 min)","Henkilökohtaiset (10–20 min)"),P.big,"pen","big")}`:""}</tbody></table>
+      <p class="note">${T(`Antal utvisningar på 2–5 minuter per typ (de som ger motståndaren powerplay), ${P.gp} matcher.`,`2–5 minuutin jäähyjen määrä tyypeittäin (ne, joista vastustaja saa ylivoiman), ${P.gp} ottelua.`)}</p></div>`);
+    cards.push(`<div class="card"><h2>${T("När utvisningarna kommer","Milloin jäähyt tulevat")}${advTag("penw")}</h2><table class="pt"><thead><tr><th>${infoLbl("penw","per",T("Per period","Erittäin"))}</th><th>${own}</th><th>${opp}</th></tr></thead><tbody>
+      ${pers}${row(T("Sista 2 min av en period","Erän 2 viimeistä minuuttia"),P.last2,"penw","last2")}
+      <tr class="ps"><td colspan="3">${infoLbl("penw","state",T("Det utvisade lagets ställning","Jäähyn saaneen joukkueen tilanne"))}</td></tr>${row(T("I ledning","Johdossa"),P.state.lead)}${row(T("Oavgjort","Tasan"),P.state.tie)}${row(T("I underläge","Tappiolla"),P.state.trail)}</tbody></table>
+      <p class="note">${T(`Antal utvisningar på 2–5 minuter, ${P.gp} matcher.`,`2–5 minuutin jäähyjen määrä, ${P.gp} ottelua.`)}</p></div>`);
   }
   return cards;
 }
@@ -125,9 +126,9 @@ function advPlayerCard(p,ms){
   if(!pens.length)return "";
   const c=Object.fromEntries(PEN_CATS().map(([k])=>[k,0]));pens.forEach(x=>c[x.c||"ot"]++);
   const known=pens.filter(x=>x.c).length;if(!known)return "";
-  return `<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag()}</h2><table class="pt"><tbody>
+  return `<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag("pen")}</h2><table class="pt"><tbody>
     ${PEN_CATS().filter(([k])=>c[k]).map(([k,l])=>`<tr><td>${l}</td><td style="text-align:right"><b>${c[k]}</b> <span class="mu">${fmtPct(c[k]/pens.length)} %</span></td></tr>`).join("")}</tbody></table>
-    ${known<pens.length?`<p class="note">${T("Äldre matcher saknar orsaken tills säsongen hämtats om.","Vanhemmista otteluista puuttuu syy, kunnes kausi haetaan uudelleen.")}</p>`:""}</div>`;
+    ${known<pens.length?`<p class="note">${T(`Orsaken saknas för ${pens.length-known} utvisningar i äldre matcher. Välj Hämta om hela säsongen under Inställningar så kommer de med.`,`Syy puuttuu ${pens.length-known} jäähyltä vanhemmissa otteluissa. Valitse Asetuksista Hae koko kausi uudelleen, niin ne tulevat mukaan.`)}</p>`:""}</div>`;
 }
 /* Matchvyn: powerplay-tid per period (rad i periodtabellen) och totalt (rad i Matchen i siffror) */
 function ppTimeTotal(ps){
@@ -174,18 +175,18 @@ const recStr=r=>`${r.w}–${r.t}–${r.l}`;
 const recN=r=>r.w+r.t+r.l;
 function gameStateCard(ms){
   const R=gameStates(ms);if(R.gp<2)return "";
-  const row=(l,r)=>recN(r)?`<tr><td>${l}</td><td>${recN(r)}</td><td><b>${recStr(r)}</b></td><td>${fmtPct(r.w/recN(r))} %</td></tr>`:"";
-  const g2=(l,v)=>`<tr><td>${l}</td><td>${v[0]}</td><td>${v[1]}</td></tr>`;
+  const row=(l,r,m)=>recN(r)?`<tr><td>${m?infoLbl("gs",m,l):l}</td><td>${recN(r)}</td><td><b>${recStr(r)}</b></td><td>${fmtPct(r.w/recN(r))} %</td></tr>`:"";
+  const g2=(l,v,m)=>`<tr><td>${m?infoLbl("gs",m,l):l}</td><td>${v[0]}</td><td>${v[1]}</td></tr>`;
   const s=cur(),own=esc(s.tp&&s.tp.abbr||s.lag);
-  return `<div class="card"><h2>${T("Matchsituationer","Pelitilanteet")}${advTag()}</h2>
+  return `<div class="card"><h2>${T("Matchsituationer","Pelitilanteet")}${advTag("gs")}</h2>
     <table class="pt"><thead><tr><th></th><th>${T("M","O")}</th><th>${T("V–O–F","V–T–H")}</th><th>${T("Vinst","Voitto")}</th></tr></thead><tbody>
-    <tr class="ps"><td colspan="4">${T("Första målet","Avausmaali")}</td></tr>${row(T("Vi gör första målet","Teemme avausmaalin"),R.first.us)}${row(T("Motståndaren gör det","Vastustaja tekee sen"),R.first.them)}
-    <tr class="ps"><td colspan="4">${T("Efter två perioder","Kahden erän jälkeen")}</td></tr>${row(T("I ledning","Johdossa"),R.after2.lead)}${row(T("Oavgjort","Tasan"),R.after2.tie)}${row(T("I underläge","Tappiolla"),R.after2.trail)}
-    <tr class="ps"><td colspan="4">${T("Någon gång under matchen","Jossain vaiheessa ottelua")}</td></tr>${row(T("Lett med 2 mål eller mer","Johdettu 2 maalilla tai enemmän"),R.blown)}${row(T("Legat under med 2 mål eller mer","Oltu 2 maalia tai enemmän tappiolla"),R.back)}</tbody></table>
-    <table class="pt" style="margin-top:10px"><thead><tr><th>${T("Mål i läget","Maalit tilanteessa")}</th><th>${own}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
-    ${g2(T("I ledning","Johdossa"),R.goals.lead)}${g2(T("Oavgjort","Tasan"),R.goals.tie)}${g2(T("I underläge","Tappiolla"),R.goals.trail)}${g2(T("Sista 2 min av en period","Erän 2 viimeistä minuuttia"),R.last2)}
-    ${g2(T("Svarsmål inom 2 min","Vastausmaali 2 min sisällä"),[R.resp.gf,R.resp.ga])}</tbody></table>
-    <p class="note">${T(`${R.gp} matcher med protokoll. Läget räknas ur vårt lags perspektiv strax före målet. Svarsmål: mål inom 2 minuter efter att laget släppt in ett.`,`${R.gp} ottelua pöytäkirjoineen. Tilanne oman joukkueen näkökulmasta juuri ennen maalia. Vastausmaali: maali 2 minuutin sisällä päästetyn maalin jälkeen.`)}</p></div>`;
+    <tr class="ps"><td colspan="4">${infoLbl("gs","first",T("Första målet","Avausmaali"))}</td></tr>${row(T("Vi gör första målet","Teemme avausmaalin"),R.first.us)}${row(T("Motståndaren gör det","Vastustaja tekee sen"),R.first.them)}
+    <tr class="ps"><td colspan="4">${infoLbl("gs","after2",T("Efter två perioder","Kahden erän jälkeen"))}</td></tr>${row(T("I ledning","Johdossa"),R.after2.lead)}${row(T("Oavgjort","Tasan"),R.after2.tie)}${row(T("I underläge","Tappiolla"),R.after2.trail)}
+    <tr class="ps"><td colspan="4">${infoLbl("gs","two",T("Någon gång under matchen","Jossain vaiheessa ottelua"))}</td></tr>${row(T("Lett med 2 mål eller mer","Johdettu 2 maalilla tai enemmän"),R.blown)}${row(T("Legat under med 2 mål eller mer","Oltu 2 maalia tai enemmän tappiolla"),R.back)}</tbody></table>
+    <table class="pt" style="margin-top:10px"><thead><tr><th>${infoLbl("gs","goals",T("Mål efter ställning","Maalit tilanteen mukaan"))}</th><th>${own}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
+    ${g2(T("I ledning","Johdossa"),R.goals.lead)}${g2(T("Oavgjort","Tasan"),R.goals.tie)}${g2(T("I underläge","Tappiolla"),R.goals.trail)}${g2(T("Sista 2 min av en period","Erän 2 viimeistä minuuttia"),R.last2,"last2")}
+    ${g2(T("Svarsmål inom 2 min","Vastausmaali 2 min sisällä"),[R.resp.gf,R.resp.ga],"resp")}</tbody></table>
+    <p class="note">${T(`${R.gp} matcher. M = matcher, V–O–F = vinster, oavgjorda och förluster. Ställningen vid ett mål är ställningen strax före målet, sett från vårt lag.`,`${R.gp} ottelua. O = ottelut, V–T–H = voitot, tasapelit ja tappiot. Tilanne maalin kohdalla on tilanne juuri ennen maalia oman joukkueen näkökulmasta.`)}</p></div>`;
 }
 
 /* ---------- kombinationer ----------
@@ -217,19 +218,19 @@ const visible=id=>{const p=pById(id);return p&&!p.hide};
 function pairsCards(ms){
   const s=cur(),cards=[];
   const pp=pointPairs(ms).filter(x=>x.n>=3&&x.ids.every(visible)).slice(0,8);
-  if(pp.length)cards.push(`<div class="card"><h2>${T("Vanligaste kombinationerna","Yleisimmät yhdistelmät")}${advTag()}</h2><table class="pt"><tbody>
+  if(pp.length)cards.push(`<div class="card"><h2>${T("Vanligaste kombinationerna","Yleisimmät yhdistelmät")}${advTag("pairs")}</h2><table class="pt"><tbody>
     ${pp.map(x=>`<tr><td>${pName(x.ids[0])} + ${pName(x.ids[1])}</td><td style="text-align:right"><b>${x.n}</b> ${T("mål","maalia")}</td></tr>`).join("")}</tbody></table>
-    <p class="note">${T("Mål där båda fick poäng (mål eller assist), minst 3.","Maalit, joissa kumpikin teki pisteen (maali tai syöttö), vähintään 3.")}</p></div>`);
+    <p class="note">${T("Antal mål där båda spelarna fick poäng (mål eller assist). Visas från 3 mål.","Maalit, joissa kumpikin pelaaja sai pisteen (maali tai syöttö). Näytetään 3 maalista alkaen.")}</p></div>`);
   if(s.pm){
     const I=icePairs(ms);
     if(I.tot>=10&&I.cover>=.6){
       const L=I.list.filter(x=>x.f+x.a>=4&&x.ids.every(visible));
       const top=L.slice(0,5),low=L.length>8?L.slice(-3).reverse():[];
       const tr=x=>`<tr><td>${pName(x.ids[0])} + ${pName(x.ids[1])}</td><td>${x.f}</td><td>${x.a}</td><td><b>${fmtPM(x.f-x.a)}</b></td></tr>`;
-      if(top.length)cards.push(`<div class="card"><h2>${T("Par på isen","Parit jäällä")}${advTag()}</h2><table class="pt"><thead><tr><th></th><th>${T("För","Teh.")}</th><th>${T("Emot","Päästetyt")}</th><th>+/-</th></tr></thead><tbody>
+      if(top.length)cards.push(`<div class="card"><h2>${T("Par på isen","Parit jäällä")}${advTag("pairs")}</h2><table class="pt"><thead><tr><th></th><th>${T("För","Teh.")}</th><th>${T("Emot","Päästetyt")}</th><th>+/-</th></tr></thead><tbody>
         ${top.map(tr).join("")}${low.length?`<tr class="ps"><td colspan="4">${T("Sämst","Heikoimmat")}</td></tr>${low.map(tr).join("")}`:""}</tbody></table>
-        <p class="note">${T(`Mål när båda var på isen (utom powerplay), minst 4. Uppgift om vilka som var på isen finns för ${Math.round(I.cover*100)} % av målen.`,`Maalit, kun molemmat olivat jäällä (ei ylivoimaa), vähintään 4. Jäällä olleet tiedossa ${Math.round(I.cover*100)} %:ssa maaleista.`)}</p></div>`);
-    }else if(I.tot>=10)cards.push(`<div class="card"><h2>${T("Par på isen","Parit jäällä")}${advTag()}</h2><p class="note" style="margin:0">${T(`Visas när det finns uppgift om vilka som var på isen för minst 60 % av målen (nu ${Math.round(I.cover*100)} %). Fyll i På isen vid målen i matchvyn.`,`Näytetään, kun jäällä olleet ovat tiedossa vähintään 60 %:ssa maaleista (nyt ${Math.round(I.cover*100)} %). Täytä Jäällä maalien kohdalla.`)}</p></div>`);
+        <p class="note">${T(`Mål för och emot när båda var på isen, utom mål i powerplay (som för +/-). Visas från 4 mål. Vilka som var på isen står vid ${Math.round(I.cover*100)} % av målen.`,`Tehdyt ja päästetyt maalit, kun molemmat olivat jäällä, ylivoimamaaleja lukuun ottamatta (kuten +/-:ssa). Näytetään 4 maalista alkaen. Jäällä olleet on merkitty ${Math.round(I.cover*100)} %:iin maaleista.`)}</p></div>`);
+    }else if(I.tot>=10)cards.push(`<div class="card"><h2>${T("Par på isen","Parit jäällä")}${advTag("pairs")}</h2><p class="note" style="margin:0">${T(`Visar vilka par som fungerar på isen. Det kräver att det står vilka som var på isen vid minst 60 % av målen (nu ${Math.round(I.cover*100)} %). Fyll i På isen vid målen i matchrapporten.`,`Näyttää, mitkä parit toimivat jäällä. Se edellyttää, että jäällä olleet on merkitty vähintään 60 %:iin maaleista (nyt ${Math.round(I.cover*100)} %). Täytä Jäällä maalien kohdalla otteluraportissa.`)}</p></div>`);
   }
   return cards;
 }
@@ -240,9 +241,9 @@ function partnerCard(p,ms){
   if(s.pm){const I=icePairs(ms);if(I.tot>=10&&I.cover>=.6)ice=I.list.filter(x=>x.ids.includes(p.id)&&x.f+x.a>=4&&x.ids.every(visible)).slice(0,3)}
   if(!pp.length&&!ice.length)return "";
   const other=x=>pName(x.ids[0]===p.id?x.ids[1]:x.ids[0]);
-  return `<div class="card"><h2>${T("Gör poäng tillsammans med","Tekee pisteitä yhdessä")}${advTag()}</h2><table class="pt"><tbody>
+  return `<div class="card"><h2>${T("Gör poäng tillsammans med","Tekee pisteitä yhdessä")}${advTag("pairs")}</h2><table class="pt"><tbody>
     ${pp.map(x=>`<tr><td>${other(x)}</td><td style="text-align:right"><b>${x.n}</b> ${T("mål","maalia")}</td></tr>`).join("")}
-    ${ice.length?`<tr class="ps"><td colspan="2">${T("Bäst på isen tillsammans (+/-)","Paras yhdessä jäällä (+/-)")}</td></tr>${ice.map(x=>`<tr><td>${other(x)}</td><td style="text-align:right"><b>${fmtPM(x.f-x.a)}</b> <span class="mu">${x.f}–${x.a}</span></td></tr>`).join("")}`:""}</tbody></table></div>`;
+    ${ice.length?`<tr class="ps"><td colspan="2">${infoLbl("pairs","ice",T("Bäst på isen tillsammans (+/-)","Paras yhdessä jäällä (+/-)"))}</td></tr>${ice.map(x=>`<tr><td>${other(x)}</td><td style="text-align:right"><b>${fmtPM(x.f-x.a)}</b> <span class="mu">${x.f}–${x.a}</span></td></tr>`).join("")}`:""}</tbody></table></div>`;
 }
 /* Inför matchen: matchsituationer och powerplay-tid mot motståndaren (bara med avancerad analys) */
 function advPrepInsights(opp,ms){
@@ -311,14 +312,14 @@ function pctCard(x){
   const c=SC[x.id]&&SC[x.id].car;
   if(!c||!c.reg)return "";
   const L=c.pct||[];
-  const born=c.y?T("Född ","Syntynyt ")+c.y+(c.q?", "+qTxt(c.q):""):"";
-  if(!L.length)return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag()}</h2><p class="note" style="margin:0">${T("Ingen jämförelse ännu. Den räknas för säsonger med minst 5 matcher som utespelare på en nivå där minst 30 jämnåriga har statistik i registret.","Ei vertailua vielä. Se lasketaan kausille, joilla on vähintään 5 ottelua kenttäpelaajana tasolla, jolla rekisterissä on tilastot vähintään 30 ikätoverilta.")}${born?"<br>"+esc(born):""}</p></div>`;
+  const born=c.y?T("Född ","Syntynyt ")+c.y+(c.q?", "+qTxt(c.q):""):"",bornH=born?"<br>"+esc(born)+(c.q?" "+infoBtn("pct").replace('data-k="pct"','data-k="pct" data-m="q"'):""):"";
+  if(!L.length)return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag("pct")}</h2><p class="note" style="margin:0">${T("Ingen jämförelse ännu. Den kräver minst 5 matcher som utespelare under en säsong i en serie där förbundet publicerar spelarstatistik (U14 och äldre, och U13 efter säsongen).","Ei vertailua vielä. Se edellyttää vähintään 5 ottelua kenttäpelaajana kauden aikana sarjassa, jonka pelaajatilastot liitto julkaisee (U14 ja vanhemmat, sekä U13 kauden jälkeen).")}${bornH}</p></div>`;
   const prev=new Map();L.forEach(r=>{const o=prev.get(r.season);if(!o||r.gp>o.gp)prev.set(r.season,r)});
   const trend=r=>{const o=prev.get(r.season-1);if(!o||prev.get(r.season)!==r)return "";const d=r.p-o.p;return d?`<small class="${d>0?"up":"dn"}">${d>0?"▲":"▼"} ${Math.abs(d)}</small>`:""};
   const rows=L.map(r=>`<tr><td class="nw">${seasonTxt(r.season)}</td><td><b>${esc(r.lv)}</b><br><small class="mu">${esc(groupTxt(r))} · ${r.n} ${T("spelare","pelaajaa")}</small></td><td>${r.gp}</td><td class="b nw">${pBar(r.p)}${r.p} ${trend(r)}</td><td>${r.pg??"–"}</td><td>${r.pa??"–"}</td></tr>`).join("");
-  return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag()}</h2>
-    <table class="pt car pct"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Nivå och grupp","Taso ja ryhmä")}</th><th>${T("M","O")}</th><th>${T("Poäng/match","Pisteet/ottelu")}</th><th>${T("Mål/m","M/o")}</th><th>${T("Ass/m","S/o")}</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="note">${T("Percentil: hur stor del av gruppen som har färre poäng (mål, assist) per match (50 = mitten, 90 = bland de 10 % bästa). Gruppen är samma säsong och nivå, samma födelseår och samma position där förbundet anger den (annars hela årskullen eller hela nivån), minst 5 matcher, utan målvakter. Säsonger på flera nivåer visas per nivå.","Persentiili: kuinka suurella osalla ryhmästä on vähemmän pisteitä (maaleja, syöttöjä) per ottelu (50 = keskikohta, 90 = parhaan 10 %:n joukossa). Ryhmä on sama kausi ja taso, sama syntymävuosi ja sama pelipaikka, kun liitto ilmoittaa sen (muuten koko ikäluokka tai koko taso), vähintään 5 ottelua, ei maalivahteja. Usealla tasolla pelatut kaudet näytetään tasoittain.")}${born?"<br>"+esc(born):""}</p></div>`;
+  return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag("pct")}</h2>
+    <table class="pt car pct"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${infoLbl("pct","grp",T("Nivå och grupp","Taso ja ryhmä"))}</th><th>${T("M","O")}</th><th>${infoLbl("pct","p",T("Poäng/match","Pisteet/ottelu"))}</th><th>${T("Mål/m","M/o")}</th><th>${T("Ass/m","S/o")}</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note">${T("Siffrorna är percentiler: 50 = mitt i gruppen, 90 = bättre än 90 % av de jämnåriga. Tryck på (i) för hur gruppen väljs.","Luvut ovat persentiilejä: 50 = ryhmän keskellä, 90 = parempi kuin 90 % ikätovereista. Paina (i), niin näet, miten ryhmä valitaan.")}${bornH}</p></div>`;
 }
 /* Genombrott: lista per säsong, val av nivå. BRK[season] = {st:"busy"|"ok"|"err", list, at}. Namnen (BRKN)
    hämtas för raderna som visas: tulospalvelus serielista för spelaren (Workern filtrerar på pid och
@@ -365,12 +366,12 @@ function brkCard(){
   const season=brkSeason(),B=BRK[season];
   if(!B)setTimeout(()=>brkLoad(season),0);
   const now=tpSeasonNow(),sSel=plSel("brk-s",T("Säsong","Kausi"),[now,now-1].map(y=>[String(y),seasonTxt(y)]),String(season));
-  const head=`<div class="sechead"><h3>${T("Genombrott","Läpimurrot")}${advTag()}</h3></div>`;
+  const head=`<div class="sechead"><h3>${T("Genombrott","Läpimurrot")}${advTag("brk")}</h3></div>`;
   if(B&&B.st==="none")return "";
-  if(!B||B.st==="busy")return head+`<div class="card"><p class="note" style="margin:0">${T("Hämtar från registret…","Haetaan rekisteristä…")}</p></div>`;
+  if(!B||B.st==="busy")return head+`<div class="card"><p class="note" style="margin:0">${T("Hämtar genombrotten…","Haetaan läpimurtoja…")}</p></div>`;
   if(B.st==="err")return head+`<div class="card"><p class="note" style="margin:0">${esc(B.msg||"")}</p><div class="ctrls" style="margin-top:8px">${sSel}</div></div>`;
   const lvs=[...new Set(B.list.map(r=>r[1]))].sort((a,b)=>a.localeCompare(b,loc(),{numeric:true}));
-  if(!lvs.length)return head+`<div class="card"><p class="note" style="margin:0">${T("Inga genombrott räknade för säsongen ännu. De räknas när registret har två hela säsonger.","Kaudelle ei ole vielä laskettu läpimurtoja. Ne lasketaan, kun rekisterissä on kaksi kokonaista kautta.")}</p><div class="ctrls" style="margin-top:8px">${sSel}</div></div>`;
+  if(!lvs.length)return head+`<div class="card"><p class="note" style="margin:0">${T("Genombrotten för den här säsongen är inte klara ännu. De räknas ut på natten när statistiken för hela säsongen och föregående säsong har hämtats.","Tämän kauden läpimurrot eivät ole vielä valmiita. Ne lasketaan yöllä, kun koko kauden ja edellisen kauden tilastot on haettu.")}</p><div class="ctrls" style="margin-top:8px">${sSel}</div></div>`;
   const own=(cur()&&cur().serie)||"",def=lvs.find(l=>own.toLowerCase().startsWith(l.toLowerCase()))||lvs[0];
   const lv=lvs.includes(S.brkLv)?S.brkLv:def;
   const L=B.list.filter(r=>r[1]===lv),shown=L.slice(0,BRK_MAX);
@@ -382,5 +383,5 @@ function brkCard(){
   };
   return head+`<div class="ctrls">${plSel("brk-lv",T("Nivå","Taso"),lvs.map(l=>[l,l]),lv)}${sSel}</div>
     ${L.length?`<div class="list">${shown.map(row).join("")}</div>`:""}
-    <p class="note">${T(`${L.length} spelare på nivån${L.length>BRK_MAX?`, de ${BRK_MAX} största visas`:""}. Siffrorna är percentilen för poäng per match bland jämnåriga på samma nivå, förra säsongen → nu. Genombrott = minst 30 mer än väntat (spelare som bytt nivå på samma sätt och låg på liknande nivå förra säsongen) och minst 70 nu, minst 8 matcher båda säsongerna.`,`${L.length} pelaajaa tasolla${L.length>BRK_MAX?`, ${BRK_MAX} suurinta näytetään`:""}. Luvut ovat pisteet per ottelu -persentiili saman tason ikätovereiden joukossa, edellinen kausi → nyt. Läpimurto = vähintään 30 odotettua enemmän (pelaajat, jotka vaihtoivat tasoa samalla tavalla ja olivat samalla tasolla edellisellä kaudella) ja vähintään 70 nyt, vähintään 8 ottelua molempina kausina.`)}</p>`;
+    <p class="note">${T(`${L.length} spelare på nivån${L.length>BRK_MAX?`, de ${BRK_MAX} största visas`:""}. Siffrorna (t.ex. 45 → 82) är spelarens percentil för poäng per match bland jämnåriga förra säsongen och nu. Väntat = den vanliga förändringen för spelare i samma läge. Tryck på (i) för mer.`,`${L.length} pelaajaa tasolla${L.length>BRK_MAX?`, ${BRK_MAX} suurinta näytetään`:""}. Luvut (esim. 45 → 82) ovat pelaajan pisteet per ottelu -persentiili ikätovereiden joukossa edellisellä kaudella ja nyt. Odotettu = tavallinen muutos samassa tilanteessa oleville pelaajille. Paina (i), niin näet lisää.`)}</p>`;
 }

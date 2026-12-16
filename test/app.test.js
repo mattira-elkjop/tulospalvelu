@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- linkSave,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
+ linkSave,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -771,7 +771,7 @@ test("följa spelare: från serielistan, sök bland hämtade serier, sparas bara
   assert.match(html, /data-a="fp-open" data-id="1"/);
   // det egna lagets spelare: karriär och klipp på spelarsidan
   const own = A.cur().players.find(p => p.tpid === 1);
-  assert.match(A.viewPlayer(own), /Hämtar från registret/, "registret frågas först");
+  assert.match(A.viewPlayer(own), /Hämtar karriären…/, "registret frågas först");
   await A.careerReg(1);
   assert.equal(A.REG[1], "none", "inget register (fejkad tulospalvelu)");
   assert.match(A.viewPlayer(own), /Hämta karriären[\s\S]*Hämta klipp/);
@@ -991,7 +991,7 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   await A.tpSync(false);
   const x = () => A.scoutInfo(501);
   // första visningen: frågar registret i bakgrunden
-  assert.match(A.viewScout(x()), /Hämtar från registret/);
+  assert.match(A.viewScout(x()), /Hämtar karriären…/);
   await A.careerReg(501);
   assert.equal(reg, 1);
   const c = A.SC[501].car;
@@ -1003,7 +1003,7 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   assert.match(h, /U13 lohko 2/);
   assert.match(h, /Som målvakt/, "ren målvakt den säsongen (20 av 20 matcher)");
   assert.match(h, /Sök saknade säsonger \(1\)/, "åldern 12 (now-2) saknas");
-  assert.match(h, new RegExp("Saknas: " + (now - 3) + "–" + String(now - 2).slice(2)));
+  assert.match(h, new RegExp("Saknas än: " + (now - 3) + "–" + String(now - 2).slice(2)));
   // samma besök: inget nytt anrop
   await A.careerReg(501);
   assert.equal(reg, 1);
@@ -1014,7 +1014,7 @@ test("karriär: registret visas direkt när spelaren öppnas, knappen söker bar
   await A.careerReg(501);
   assert.equal(gk, 2, "målvaktssiffrorna behålls när registret läses igen");
   h = A.viewScout(x());
-  assert.doesNotMatch(h, /Saknas:/, "inga säsonger saknas");
+  assert.doesNotMatch(h, /Saknas än:/, "inga säsonger saknas");
   assert.doesNotMatch(h, /data-a="car-load"/);
 });
 
@@ -1402,4 +1402,37 @@ test("byta lag: det gamla lagets spelare och matcher försvinner, egen data blir
   await A.linkSave();
   assert.equal(A.getPlayers().length, n);
   assert.equal(A.cur().serie, "Jatkosarja");
+});
+
+test("förklaringar: (i) och understrukna rader öppnar en förklaring för varje mått, inte på delade bilder", async () => {
+  const A = makeApp(advData());
+  await A.tpSync(false);
+  A.S.adv = true;
+  const html = [...A.advTeamCards(A.fMatches()), A.gameStateCard(A.fMatches())].join("");
+  const refs = [...html.matchAll(/data-a="info" data-k="(\w+)"(?: data-m="(\w+)")?/g)].map(x => [x[1], x[2]]);
+  assert.ok(refs.some(r => r[0] === "ppt" && !r[1]), "(i) i rubriken");
+  assert.ok(refs.some(r => r[0] === "gs" && r[1] === "resp"), "raderna går att trycka på");
+  for (const lang of ["sv", "fi"]) {
+    A.setLang(lang);
+    for (const [k, m] of refs) {
+      const I = A.INFO[k]();
+      assert.ok(I && I.t, `förklaring finns för ${k}`);
+      if (m) assert.ok(I.items.some(x => x.m === m), `förklaring finns för ${k}/${m}`);
+    }
+    for (const k of Object.keys(A.INFO)) for (const x of A.INFO[k]().items) {
+      assert.ok(x.n && x.what, `${k}/${x.m} har namn och beskrivning`);
+      // Texterna är för användare utan förkunskaper: inga interna begrepp från utvecklingen
+      assert.doesNotMatch([x.what, x.src, x.how, x.use].join(" "), /registr|rekister|Worker|endpoint|cache|percentilsteg|kohort/i, `${k}/${x.m}`);
+    }
+    A.S.info = { k: "all" };
+    const all = A.infoSheet();
+    for (const k of A.INFO_ALL) assert.ok(all.includes(A.INFO[k]().t.replace(/&/g, "&amp;")) || all.includes(A.INFO[k]().t), `översikten har ${k}`);
+  }
+  A.setLang("sv");
+  A.infoShow("gs", "resp");
+  assert.match(A.infoSheet(), /class="ii hl" id="ii-gs-resp"/, "raden man tryckte på är markerad");
+  A.S.shot = true;
+  const shot = [...A.advTeamCards(A.fMatches()), A.gameStateCard(A.fMatches())].join("");
+  assert.doesNotMatch(shot, /data-a="info"/, "inga knappar på skärmbilden");
+  assert.ok(shot.includes("Svarsmål inom 2 min"), "texten finns kvar");
 });

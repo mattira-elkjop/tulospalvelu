@@ -160,7 +160,7 @@ const CAR_SCOPES=()=>[["near",T("Sök i närområdet","Hae lähialueelta")],["al
 async function careerLoad(id){
   const x=scoutInfo(id);if(!x||S.car)return;
   const scope=S.carScope==="all"?"all":"near";
-  S.car={id,msg:T("Hämtar från registret…","Haetaan rekisteristä…")};Object.assign(TP_GATE,{slow:false,next:0,until:0});render();
+  S.car={id,msg:T("Hämtar karriären…","Haetaan uraa…")};Object.assign(TP_GATE,{slow:false,next:0,until:0});render();
   const old=(SC[id]&&SC[id].car)||{rows:[],done:[]};
   const car={at:Date.now(),y:old.y||0,rows:old.rows.slice(),done:(old.done||[]).slice(),doneNear:(old.doneNear||[]).slice(),reg:null};
   let err=null;
@@ -333,7 +333,7 @@ function careerCard(x){
   const c=SC[x.id]&&SC[x.id].car,busy=S.car&&S.car.id===x.id,miss=carMissing(x,c),regBusy=REG[x.id]==="busy"||!REG[x.id];
   const lbl=!c?T("Hämta karriären","Hae ura"):miss&&miss.length?T(`Sök saknade säsonger (${miss.length})`,`Hae puuttuvat kaudet (${miss.length})`):T("↻ Uppdatera karriären","↻ Päivitä ura");
   const btn=busy?`<p class="note"><b>${esc(S.car.msg)}</b>${S.car.slow?`<br>${T("Tulospalvelu begränsar antalet anrop, så hämtningen fortsätter långsammare. Du kan lämna sidan öppen och göra annat.","Tulospalvelu rajoittaa kyselyjen määrää, joten haku jatkuu hitaammin. Voit jättää sivun auki ja tehdä muuta.")}`:""}</p><button class="btn small" data-a="car-stop">${T("Avbryt","Keskeytä")}</button>`
-    :regBusy&&!c?`<p class="note"><b>${T("Hämtar från registret…","Haetaan rekisteristä…")}</b></p>`
+    :regBusy&&!c?`<p class="note"><b>${T("Hämtar karriären…","Haetaan uraa…")}</b></p>`
     :c&&c.reg&&miss&&!miss.length?""
     :`<div class="ctrls" style="margin-top:10px">${plSel("car-scope",T("Var","Missä"),CAR_SCOPES(),S.carScope==="all"?"all":"near")}<button class="btn${c&&!(miss&&miss.length)?"":" primary"}" data-a="car-load" data-id="${esc(x.id)}" ${S.car?"disabled":""}>${lbl}</button></div>`;
   let body="";const rows=careerRows(x.id,c);
@@ -357,8 +357,8 @@ function careerCard(x){
   }else if(c)body=`<p class="note">${T("Ingen statistik hittades. Förbundet publicerar spelarstatistik först från U13.","Tilastoja ei löytynyt. Liitto julkaisee pelaajatilastot vasta U13:sta alkaen.")}</p>`;
   const when=c?new Date(c.at).toLocaleDateString(loc(),{day:"numeric",month:"short",year:"numeric"}):"";
   const meta=[c&&c.y?T("Född ","Syntynyt ")+esc(c.y):"",c?T("uppdaterad ","päivitetty ")+esc(when):""].filter(Boolean).join(" · ");
-  const missTxt=miss&&miss.length?T(`Saknas: ${miss.map(seasonTxt).join(", ")}. De söks direkt i tulospalvelu, vilket kan ta några minuter.`,`Puuttuu: ${miss.map(seasonTxt).join(", ")}. Ne haetaan suoraan tulospalvelusta, mikä voi kestää muutaman minuutin.`):"";
-  return `<div class="card"><h2>${T("Karriär","Ura")}</h2>${body}
+  const missTxt=miss&&miss.length?T(`Saknas än: ${miss.map(seasonTxt).join(", ")}. Tryck på knappen för att söka dem serie för serie i tulospalvelu. Det kan ta några minuter.`,`Puuttuu vielä: ${miss.map(seasonTxt).join(", ")}. Paina painiketta, niin ne haetaan tulospalvelusta sarja kerrallaan. Se voi kestää muutaman minuutin.`):"";
+  return `<div class="card"><h2>${T("Karriär","Ura")}${infoBtn("car")}</h2>${body}
     ${meta?`<p class="note">${meta}</p>`:""}${missTxt&&!busy?`<p class="note">${missTxt}</p>`:""}${btn}</div>`;
 }
 function clipsCard(x){

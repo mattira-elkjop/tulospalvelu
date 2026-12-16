@@ -20,7 +20,7 @@ function makeApp() {
     setTimeout: () => 0, clearTimeout: () => {},
   };
   vm.createContext(ctx);
-  vm.runInContext(SRC + ";globalThis.API={S,cur,sync,tpSync,computeStats,score,locked,newSeason,tp,TP_DEFAULT_PROXY,get D(){return D},setSid:v=>{sid=v}};", ctx);
+  vm.runInContext(SRC + ";globalThis.API={S,cur,sync,tpSync,computeStats,score,locked,newSeason,tp,TP_DEFAULT_PROXY,normDate,get D(){return D},setSid:v=>{sid=v}};", ctx);
   return ctx.API;
 }
 
@@ -46,6 +46,46 @@ async function workerCheck(base) {
   }
   check(got === want, got === want ? `Workern kör repots kod (version ${want})`
     : `Workern kör inte repots kod (Workern: ${got || "ingen version"}, repot: ${want}). Cloudflare: Workers & Pages → tulospalvelu-proxy → Deployments, öppna det senaste bygget och välj Retry build.`);
+}
+
+
+/* Skott, tekningar, istid och byten per spelare (getsummary: Shots, WinFO, LossFO, Toi, Shifts) fylls
+   bara i för U20 SM-sarja, några dagar efter matchen (kontrollerat 2026-12-16). Alla andra juniorserier
+   har fälten tomma. Kontrollen tittar på de senaste spelade matcherna (äldre än 4 dagar) i en serie per
+   nivå och säger till den dag någon nivå under U20 börjar fylla i dem. Då kan appen visa skott och
+   tekningar per spelare där. */
+const news = [];
+const PP_FIELDS = ["Shots", "WinFO", "LossFO", "Shifts", "Toi"];
+const PP_LEVELS = [/^U13 Valkoinen/, /^U14 Valkoinen/, /^U15 Sininen/, /^U16 SM/, /^U18 SM/, /^U20 SM/];
+async function perPlayerProbe(A) {
+  const levels = await A.tp("helpers/getlevels", { season });
+  for (const re of PP_LEVELS) {
+    const lv = levels.find(l => re.test(l.LevelName));
+    if (!lv) { console.log(`INFO per spelare: nivån ${re.source.slice(1)} finns inte den här säsongen`); continue; }
+    let games = [], ssid = null;
+    try {
+      const ds = await A.tp("helpers/getdistricts", { season, levelId: lv.LevelID });
+      const subs = await A.tp("serie/helpers/getsubseries", { season, levelid: lv.LevelID, districtid: ds[0].DistrictID });
+      for (const sub of subs.slice(0, 4)) {
+        const gs = await A.tp("helpers/getgames", { season, subSerieId: sub.subSerieId, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 });
+        const old = new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10);
+        games = (Array.isArray(gs) ? gs : []).flatMap(l => l.Games || []).filter(g => g.GameStatus === 2 && !g.DeniedStats && !g.DeniedResults && A.normDate(g.GameDate) < old)
+          .sort((a, b) => A.normDate(b.GameDate).localeCompare(A.normDate(a.GameDate))).slice(0, 3);
+        if (games.length) { ssid = sub.subSerieId; break; }
+      }
+    } catch (e) { console.log(`INFO per spelare ${lv.LevelName}: kunde inte hämta matcher (${e.message})`); continue; }
+    if (!games.length) { console.log(`INFO per spelare ${lv.LevelName}: inga spelade matcher med protokoll ännu`); continue; }
+    const filled = new Set();
+    for (const g of games) {
+      const sum = await A.tp("game/helpers/getsummary", { gameid: g.GameID, season, subSerieId: ssid, gamelength: 60 }).catch(() => null);
+      const pl = sum ? [...((sum.HomeTeamGameRoster || {}).Players || []), ...((sum.AwayTeamGameRoster || {}).Players || [])].filter(x => x.RoleAbbrv !== "MV") : [];
+      for (const k of PP_FIELDS) if (pl.some(x => Number(x[k]) > 0 || (typeof x[k] === "string" && /[1-9]/.test(x[k])))) filled.add(k);
+    }
+    const f = [...filled];
+    if (/^U20 SM/.test(lv.LevelName)) console.log(`INFO per spelare ${lv.LevelName}: ifyllt ${f.join(", ") || "inget"} (${games.length} matcher)`);
+    else if (f.length) { const t = `${lv.LevelName}: tulospalvelu fyller nu i ${f.join(", ")} per spelare (${games.length} matcher kontrollerade). Skott, tekningar och istid per spelare kan nu visas i appen för den nivån.`; console.log("NYTT " + t); news.push(t); }
+    else console.log(`INFO per spelare ${lv.LevelName}: skott, tekningar och istid fortfarande tomma (${games.length} matcher)`);
+  }
 }
 
 (async () => {
@@ -93,16 +133,12 @@ async function workerCheck(base) {
     } else console.log(`INFO ${label}: inga spelade matcher ännu den här säsongen`);
     check(!!s.tpTable && s.tpTable.rows.length > 1, `${label}: tabell (${s.tpTable ? s.tpTable.rows.length : 0} lag)`);
     if (needStats) check((s.tpSeries || []).length > 50, `${label}: serielista (${(s.tpSeries || []).length} spelare)`);
-    // Skott, tekningar och istid per spelare: fylls i för U20 SM-sarja (några dagar efter matchen,
-    // kontrollerat 2026-12-16), tomma i alla andra juniorserier. Säg till den dag de fylls i för U13.
-    if (full.length) {
-      const m = full[Math.max(0, full.length - 6)];
-      const sum = await A.tp("game/helpers/getsummary", { gameid: m.gid, season, subSerieId: t.ssid, gamelength: 60 }).catch(() => null);
-      const pl = sum ? [...((sum.HomeTeamGameRoster || {}).Players || []), ...((sum.AwayTeamGameRoster || {}).Players || [])].filter(x => x.RoleAbbrv !== "MV") : [];
-      const filled = ["Shots", "WinFO", "LossFO", "Shifts", "Toi"].filter(k => pl.some(x => Number(x[k]) > 0));
-      if (label === "U20") console.log(`INFO ${label}: per spelare ifyllt: ${filled.join(", ") || "inget"}`);
-      else console.log(filled.length ? `NYTT ${label}: tulospalvelu fyller nu i ${filled.join(", ")} per spelare (kan användas i appen)` : `INFO ${label}: skott, tekningar och istid per spelare är fortfarande tomma`);
-    }
+  }
+  await perPlayerProbe(A);
+  if (news.length) {
+    // Läses av arbetsflödet, som öppnar ett ärende på GitHub (GitHub mejlar om nya ärenden).
+    fs.writeFileSync(path.join(__dirname, "..", "live-news.md"), "Kontrollen mot tulospalvelu hittade något nytt:\n\n" + news.map(x => "- " + x).join("\n") + "\n");
+    if (process.env.GITHUB_ACTIONS) for (const x of news) console.log("::warning title=Nytt i tulospalvelu::" + x);
   }
   if (failures.length) { console.error(`\n${failures.length} kontroll(er) misslyckades. Tulospalvelu kan ha ändrat sina anrop.`); process.exit(1); }
   console.log("\nAlla kontroller gick igenom.");

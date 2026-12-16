@@ -15,6 +15,8 @@ const ICONS={
   play:'<path fill="currentColor" stroke="none" d="M7 4.5v15l12-7.5z"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   share:'<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6v.1" stroke-width="2.6"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
   ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'
 };
 /* Hopfällbara delar (details) behåller öppet/stängt när sidan ritas om */
