@@ -83,9 +83,9 @@ const INFO={
         what:T("Gjorda och insläppta mål beroende på ställningen strax före målet, sett från vårt lag: i ledning, oavgjort eller i underläge.","Tehdyt ja päästetyt maalit sen mukaan, mikä tilanne oli juuri ennen maalia omasta näkökulmasta: johdossa, tasan tai tappiolla."),src:INFO_SRC.proto(),
         use:T("Visar om laget slutar spela när det leder eller tar i först när det ligger under.","Kertoo, lopettaako joukkue pelaamisen johdossa tai yrittääkö se tosissaan vasta tappiolla.")},
       {m:"last2",n:T("Mål sista 2 min av en period","Maalit erän 2 viimeisellä minuutilla"),what:T("Mål under de två sista minuterna av en period (15 minuters perioder i U13 och yngre, annars 20).","Maalit erän kahden viimeisen minuutin aikana (U13:ssa ja nuoremmilla 15 minuutin erät, muuten 20)."),src:INFO_SRC.proto()},
-      {m:"resp",n:T("Svarsmål inom 2 min","Vastausmaali 2 min sisällä"),
-        what:T("I lagets kolumn: hur ofta vi gjort mål inom 2 minuter efter att ha släppt in ett. I motståndarnas kolumn: hur ofta de gjort mål inom 2 minuter efter vårt mål.","Joukkueen sarakkeessa: kuinka usein olemme tehneet maalin 2 minuutin sisällä päästetystä maalista. Vastustajien sarakkeessa: kuinka usein he ovat tehneet maalin 2 minuutin sisällä omasta maalistamme."),src:INFO_SRC.proto(),
-        use:T("Tränare talar ofta om bytet efter ett mål. Många insläppta svarsmål kan betyda att laget tappar koncentrationen efter att ha gjort mål.","Valmentajat puhuvat usein maalin jälkeisestä vaihdosta. Moni päästetty vastausmaali voi kertoa, että keskittyminen herpaantuu oman maalin jälkeen.")},
+      {m:"resp",n:T("Svarsmål inom 2 min","Kuittaus 2 min sisällä"),
+        what:T("I lagets kolumn: hur ofta vi gjort mål inom 2 minuter efter att ha släppt in ett. I motståndarnas kolumn: hur ofta de gjort mål inom 2 minuter efter vårt mål.","Joukkueen sarakkeessa: kuinka usein olemme kuitanneet 2 minuutin sisällä päästetystä maalista. Vastustajien sarakkeessa: kuinka usein he ovat kuitanneet 2 minuutin sisällä meidän maalistamme."),src:INFO_SRC.proto(),
+        use:T("Tränare talar ofta om bytet efter ett mål. Många insläppta svarsmål kan betyda att laget tappar koncentrationen efter att ha gjort mål.","Valmentajat puhuvat usein maalin jälkeisestä vaihdosta. Jos vastustaja kuittaa usein, keskittyminen voi herpaantua oman maalin jälkeen.")},
     ]}),
   pairs:()=>({t:T("Kombinationer","Yhdistelmät"),
     items:[
