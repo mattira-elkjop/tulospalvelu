@@ -24,9 +24,10 @@ const hasGk=s=>s.players.some(p=>p.pos==="MV"&&!p.hide)||s.matches.some(m=>(m.gk
 function views(){const s=cur(),v=[["lag",T("Utespelare","Pelaajat")]];if(hasGk(s))v.push(["mv",T("Målvakter","Maalivahdit")]);if(s.matches.some(m=>score(m)))v.push(["team",T("Laget","Joukkue")]);if(s.tpSeries&&s.tpSeries.length)v.push(["serie",T("Serien","Sarja")]);if(s.tpTable&&s.tpTable.rows.length)v.push(["tabell",T("Tabell","Taulukko")]);return v}
 function view(){return views().some(([v])=>v===S.view)?S.view:"lag"}
 /* Rangordning i serien för en statistik (delad placering vid lika värde) */
-function seriesRanked(k){
+/* pos = "F"/"D": bara forwards eller backar, och placeringen räknas bland dem */
+function seriesRanked(k,pos){
   const s=cur(),hid=new Set(players.filter(p=>p.hide&&p.tpid).map(p=>p.tpid));
-  const rows=(s.tpSeries||[]).filter(r=>!hid.has(r.id)).map(r=>({...r,pts:(r.g||0)+(r.a||0)}));
+  const rows=(s.tpSeries||[]).filter(r=>!hid.has(r.id)&&(!pos||r.r===pos)).map(r=>({...r,pts:(r.g||0)+(r.a||0)}));
   const sec={pts:"g",g:"pts",a:"pts",u:"gp",pm:"gp"}[k];
   rows.sort((x,y)=>(y[k]||0)-(x[k]||0)||(y[sec]||0)-(x[sec]||0)||String(x.n).localeCompare(String(y.n)));
   let rank=0,prev=null;rows.forEach((r,i)=>{if((r[k]||0)!==prev){rank=i+1;prev=r[k]||0}r.rank=rank});
@@ -58,7 +59,8 @@ function viewTable(){
 function viewSeries(){
   const s=cur(),k=statKey(),hasPM=(s.tpSeries||[]).some(r=>r.pm);
   const kk=k==="pm"&&!hasPM?"pts":k;
-  let rows=seriesRanked(kk);
+  const sfp=hasSerFD(s)&&(S.sfpos==="F"||S.sfpos==="D")?S.sfpos:"";
+  let rows=seriesRanked(kk,sfp);
   if(S.hide)rows=rows.filter(r=>kk==="pm"?r.gp>0:(r[kk]||0)>0);
   if(S.sown)rows=rows.filter(r=>r.tid===s.tp.tid);
   const teams=[];(s.tpSeries||[]).forEach(r=>{if(!teams.some(t=>t[0]===String(r.tid)))teams.push([String(r.tid),r.t])});teams.sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
@@ -71,13 +73,14 @@ function viewSeries(){
   const ownP=new Map(players.filter(p=>p.tpid).map(p=>[p.tpid,p.id]));
   const body=rows.length?rows.map(r=>`<div class="row tap${r.tid===s.tp.tid?" own":""}" ${ownP.has(r.id)?`data-a="p-open" data-id="${esc(ownP.get(r.id))}"`:`data-a="fp-open" data-id="${esc(r.id)}"`}><div class="rk ${r.rank<=3?"r"+r.rank:""}">${r.rank}</div><div class="nm"><span>${esc(r.n)} <small class="tm">${esc(r.t)}</small></span></div>${cols.map(([c])=>`<div class="${c===kk?"hl":(r[c]||c==="pm"?"":"mu")}${c==="gp"?" gpc":""}">${c==="pm"?fmtPM(r[c]||0):(r[c]||"–")}</div>`).join("")}</div>`).join("")
     :`<div class="empty">${T("Ingen statistik i den här listan.","Tässä listassa ei ole tilastoja.")}</div>`;
-  const only=S.sown?s.tp.abbr||s.lag:steam?(teams.find(t=>t[0]===steam)||[])[1]:"";
-  const card=head(`${esc(s.serie||s.lag)} · ${TITLES()[kk]}`,`${T("Hela serien","Koko sarja")} · ${esc(s.sasong||"")}`,only?T("Bara ","Vain ")+only:"")
+  const only=[S.sown?s.tp.abbr||s.lag:steam?(teams.find(t=>t[0]===steam)||[])[1]:"",sfp?FD_PL()[sfp]:""].filter(Boolean).join(", ");
+  const card=head(`${esc(s.serie||s.lag)} · ${TITLES()[kk]}`,`${T("Hela serien","Koko sarja")} · ${esc(s.sasong||"")}`,only?(S.sown||steam?T("Bara ","Vain "):"")+only:"")
     +`<div class="totals"><b>${(s.tpSeries||[]).length}</b> ${T("spelare i serien","pelaajaa sarjassa")}</div><div class="table" style="--cols:${tmpl}">${hd}${body}</div>`;
   if(S.shot)return card+shotHint();
   const segs=[["pts",T("Poäng","Pisteet")],["g",T("Mål","Maalit")],["a",T("Assist","Syötöt")],["u",T("Utv","Jäähyt")]];if(hasPM)segs.push(["pm","+/-"]);
   const teamSel=teams.length>1?`<select class="in" id="steam" aria-label="${T("Lag","Joukkue")}">${[["",T("Alla lag","Kaikki joukkueet")],["own",T("Vårt lag","Oma joukkue")+" ("+(s.tp.abbr||s.lag)+")"],...teams.filter(t=>t[0]!==String(s.tp.tid))].map(([o,t])=>`<option value="${esc(o)}" ${(S.sown?"own":steam)===o?"selected":""}>${esc(t)}</option>`).join("")}</select>`:"";
-  return viewSwitch()+statSeg(segs,kk)+`<div class="ctrls">${teamSel}${topSel()}</div>`+card;
+  const posS=hasSerFD(s)?plSel("sf-pos",T("Position","Pelipaikka"),[["",T("Alla positioner","Kaikki pelipaikat")],["F",FD_PL().F],["D",FD_PL().D]],sfp):"";
+  return viewSwitch()+statSeg(segs,kk)+`<div class="ctrls">${teamSel}${posS}${topSel()}</div>`+card;
 }
 const selEl=(id,opts,v)=>`<select class="in" id="${id}">${opts.map(([o,t])=>`<option value="${o}" ${String(v)===o?"selected":""}>${esc(t)}</option>`).join("")}</select>`;
 /* Filterrad: period, matchtyp, läge (powerplay/boxplay) och hur många som visas, som kompakta val */
@@ -88,6 +91,7 @@ function filterCtrls(o){
   out.push(plSel("f-per",T("Period","Jakso"),[["all",T("Hela säsongen","Koko kausi")],["5",T("Senaste 5 matcherna","Viimeiset 5 ottelua")],["10",T("Senaste 10 matcherna","Viimeiset 10 ottelua")]],S.fper));
   if(types.length>1)out.push(plSel("f-type",T("Matchtyp","Ottelutyyppi"),[["all",T("Alla matcher","Kaikki ottelut")],...["serie","tr","cup"].filter(t=>types.includes(t)).map(t=>[t,MT()[t][1]])],ftype()));
   if(o.sit&&hasSit(s))out.push(plSel("f-sit",T("Läge","Tilanne"),[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]],fsit()));
+  if(o.sit&&hasFD())out.push(posSel(fpos()));
   if(o.top)out.push(topSel());
   return `<div class="ctrls">${out.join("")}</div>`;
 }

@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,
+ penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -1244,4 +1244,52 @@ test("avancerad analys: poängkombinationer och par på isen (bara med 60 % ifyl
   assert.ok(html.includes("Par på isen") && html.includes("+6") && html.includes("-4"));
   A.S.adv = true;
   assert.ok(A.viewPlayer(byNr(A, 11)[0]).includes("Gör poäng tillsammans med"));
+});
+
+test("avancerad analys: position (forward/back) ur laguppställningen, bara när den är säker", async () => {
+  const d = baseData();
+  // tre matcher: #5 forward i alla, #11 back i alla, #7 forward två gånger och back en gång (spelar båda)
+  d.games.splice(2, 0, game(1004, "24.10.2026", { HomeGoals: 0, AwayGoals: 0 }));
+  d.reports[1004] = [];
+  const R = (nr5, nr11, nr7) => [{ ...ROSTER[0], RoleAbbrv: nr5 }, { ...ROSTER[1], RoleAbbrv: nr11 }, ROSTER[2], { ...ROSTER[3], RoleAbbrv: nr7 }];
+  d.rosters = { 1001: R("KH", "VP", "VL"), 1002: R("OL", "7. P", "OL"), 1004: R("13. H", "OP", "VP") };
+  const A = makeApp(d);
+  assert.equal(A.roleFD("KH"), "F"); assert.equal(A.roleFD("7. P"), "D"); assert.equal(A.roleFD("13. H"), "F");
+  assert.equal(A.roleFD("KP"), null, "KP säger inget om positionen"); assert.equal(A.roleFD("MV"), null);
+  await A.tpSync(false);
+  const p = nr => byNr(A, nr)[0];
+  assert.equal(A.playerFD(p(5)), "F"); assert.equal(A.playerFD(p(11)), "D");
+  assert.equal(A.playerFD(p(7)), "FD", "2 av 3 är under 80 %");
+  assert.equal(A.playerFD(p(90)), null, "målvakten får ingen position");
+  assert.equal(A.hasFD(), false, "bara med avancerad analys");
+  A.S.adv = true;
+  assert.equal(A.hasFD(), true);
+  A.S.fpos = "D";
+  const ids = A.leaderboard().map(r => r.p.nr);
+  assert.ok(ids.includes(11) && ids.includes(7) && !ids.includes(5), "backar + de som spelar båda");
+  assert.ok(A.filterLabel().includes("Backar"));
+  A.S.pid = p(5).id;
+  assert.ok(A.viewPlayer(p(5)).includes("Forward"));
+  // en match till med bara KP: #7 har fortfarande 3 matcher med position
+  A.S.fpos = ""; A.S.adv = false;
+  assert.ok(!A.viewPlayer(p(5)).includes("Forward"), "utan avancerad analys: Utespelare som förut");
+});
+test("avancerad analys: positionsval i Hela serien ur seriens spelarlista", async () => {
+  const d = baseData();
+  d.sub = { playerStatistics: true, showStandings: false, winPoints: 2, serieId: 9 };
+  d.players = [
+    { PlayerID: 1, FirstName: "Testi", LastName: "ALFA", TeamAbbrv: "Hem", TeamID: TID, PlayerGames: 2, PlayerGoals: 1, PlayerAssists: 0, RoleAbbrv: "H" },
+    { PlayerID: 2, FirstName: "Testi", LastName: "BETA", TeamAbbrv: "Hem", TeamID: TID, PlayerGames: 2, PlayerGoals: 1, PlayerAssists: 1, RoleAbbrv: "P" },
+    { PlayerID: 50, FirstName: "Testi", LastName: "EPSILON", TeamAbbrv: "Borta", TeamID: OPP, PlayerGames: 2, PlayerGoals: 3, PlayerAssists: 0, RoleAbbrv: "H" },
+  ];
+  const A = makeApp(d);
+  await A.tpSync(false);
+  A.S.view = "serie";
+  assert.ok(!A.viewSeries().includes('id="sf-pos"'));
+  A.S.adv = true;
+  assert.ok(A.viewSeries().includes('id="sf-pos"'));
+  A.S.sfpos = "D";
+  const html = A.viewSeries();
+  assert.ok(/beta/i.test(html), "backen"); assert.ok(!/alfa/i.test(html) && !/epsilon/i.test(html), "inga forwards"); assert.ok(html.includes("Backar"), "rubriken");
+  assert.ok(/<div class="rk r1">1<\/div><div class="nm"><span>Testi Beta/i.test(html), "placeringen räknas bland backarna");
 });

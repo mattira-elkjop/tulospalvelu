@@ -15,6 +15,7 @@ function fsit(){const s=cur();return s&&(S.fsit==="pp"||S.fsit==="sh")&&hasSit(s
 function filterLabel(noSit){
   const t=ftype(),parts=[];
   if(!noSit&&fsit())parts.push(SITS()[fsit()]);
+  if(!noSit&&fpos())parts.push(FD_PL()[fpos()]);
   if(t!=="all")parts.push(MT()[t][1]);
   if(S.fper!=="all")parts.push(T("senaste "+S.fper+" matcherna","viimeiset "+S.fper+" ottelua"));
   return parts.join(", ");
@@ -69,6 +70,7 @@ function leaderboard(){
   const cmp={pts:(x,y)=>y.pts-x.pts||y.g-x.g||x.gp-y.gp,g:(x,y)=>y.g-x.g||y.pts-x.pts||x.gp-y.gp,a:(x,y)=>y.a-x.a||y.pts-x.pts||x.gp-y.gp,u:(x,y)=>y.u-x.u||y.gp-x.gp,pm:(x,y)=>y.pm-x.pm||y.gp-x.gp}[k];
   let rows=computeStats(fMatches(),fsit()).filter(r=>!r.p.hide&&isSkater(r)).sort((x,y)=>cmp(x,y)||nrCmp(x.p,y.p));
   if(S.hide)rows=rows.filter(r=>k==="pm"?r.gp>0:r[k]>0);
+  const fp=fpos();if(fp)rows=rows.filter(r=>{const x=playerFD(r.p);return x===fp||x==="FD"});
   let rank=0,prev=null;
   rows.forEach((r,i)=>{if(r[k]!==prev){rank=i+1;prev=r[k]}r.rank=rank});
   if(S.top!=="alla")rows=rows.slice(0,Number(S.top));

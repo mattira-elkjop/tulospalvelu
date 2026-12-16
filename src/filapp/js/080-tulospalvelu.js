@@ -129,8 +129,8 @@ function tpImportGame(s,g,rep,sum,added){
   const jersey=new Map();
   /* Rollen anges per match i laguppställningen (MV = målvakt): samma spelare kan vara målvakt i en
      match och utespelare i en annan, ofta med olika tröjnummer. */
-  const gkd=[];
-  roster.forEach(r=>{const p=tpPlayer(s,{tpid:r.PersonID,nr:r.JerseyNr,name:tpName(r.FirstName,r.LastName),role:r.RoleAbbrv},added);if(p){jersey.set(Number(r.JerseyNr),p.id);if(r.RoleAbbrv==="MV")gkd.push(p.id)}});
+  const gkd=[],fd={F:[],D:[]};
+  roster.forEach(r=>{const p=tpPlayer(s,{tpid:r.PersonID,nr:r.JerseyNr,name:tpName(r.FirstName,r.LastName),role:r.RoleAbbrv},added);if(p){jersey.set(Number(r.JerseyNr),p.id);if(r.RoleAbbrv==="MV")gkd.push(p.id);const x=roleFD(r.RoleAbbrv);if(x)fd[x].push(p.id)}});
   const byLog=(nr,name)=>{nr=Number(nr);if(!(nr>0))return null;if(jersey.has(nr))return jersey.get(nr);const p=tpPlayer(s,{nr,name:name?tpLogName(name):""},added);if(p)jersey.set(nr,p.id);return p?p.id:null};
   const ice=str=>uniq(tpNrs(str).map(x=>byLog(x)));
   let pmSeen=false,skipped=0,teamPen=0,pH=0,pA=0;const gfT=[],gaT=[];let end=Number(g.GameEffTime)||0;
@@ -175,7 +175,7 @@ function tpImportGame(s,g,rep,sum,added){
   m.gk=[...gkO].map(([j,x])=>{const pid=byLog(j);return pid?{pid,sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}:null}).filter(Boolean);
   m.sheet=tpSheet(g,rep,logs,tid,gkO,gkX,sum);
   delete m.nostats;delete m.ores;
-  if(roster.length){m.players=uniq([...jersey.values()]);m.gkd=uniq(gkd)}
+  if(roster.length){m.players=uniq([...jersey.values()]);m.gkd=uniq(gkd);if(fd.F.length||fd.D.length)m.fd={F:uniq(fd.F),D:uniq(fd.D)};else delete m.fd}
   fixSeason(s);
   return {pmSeen,skipped,teamPen};
 }
@@ -206,7 +206,7 @@ function tpGkTeam(rep,logs,teamId,abbr,gfT,gaT,soWin,end){
   }
   return st;
 }
-const TP_SHEET_V=5; /* höj när tpSheet eller tpImportGame ändras, så att sparade protokoll hämtas om en gång (4: målvakter per match, m.gkd; 5: powerplay-tid ps.ppm, utvisningstyp c) */
+const TP_SHEET_V=5; /* höj när tpSheet eller tpImportGame ändras, så att sparade protokoll hämtas om en gång (4: målvakter per match, m.gkd; 5: powerplay-tid ps.ppm, utvisningstyp c, position m.fd) */
 /* Hela matchprotokollet i kompakt form för matchvyn (båda lagen). Sparas lokalt, inte i CSV.
    Protokollet saknar ibland namnet (bara tröjnummer), då hämtas det från matchens laguppställning. */
 function tpSheet(g,rep,logs,tid,gkO,gkX,sum){
@@ -286,7 +286,7 @@ async function tpSeriesData(s,all){
   if(st&&Array.isArray(st.Teams)&&st.Teams.length)
     s.tpTable={official:true,lines:(st.StandingLines||[]).map(Number).filter(x=>x>0),rows:st.Teams.map(t=>({name:t.TeamAbbrv,gp:t.Games||0,w:(t.Wins||0)+(t.OtWins||0),t:t.Ties||0,l:(t.Looses||0)+(t.OtLooses||0),gf:t.GoalsFor||0,ga:t.GoalsAgainst||0,pts:t.Points||0,rank:t.Ranking||0}))};
   else s.tpTable=tpComputeTable(all,fl.winPoints||2);
-  if(pl&&Array.isArray(pl.Players))s.tpSeries=pl.Players.map(p=>({id:p.PlayerID,n:tpName(p.FirstName,p.LastName),t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0,pm:p.PlayerPlusMinus||0,y:Number(p.Yob)||0}));
+  if(pl&&Array.isArray(pl.Players))s.tpSeries=pl.Players.map(p=>({id:p.PlayerID,n:tpName(p.FirstName,p.LastName),t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0,pm:p.PlayerPlusMinus||0,y:Number(p.Yob)||0,r:p.RoleAbbrv==="H"?"F":p.RoleAbbrv==="P"?"D":""}));
   else if(!fl.stats)delete s.tpSeries;
 }
 /* auto = hämtning i bakgrunden när appen öppnas: inget besked om inget nytt hittades, och fält

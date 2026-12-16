@@ -36,7 +36,8 @@ function viewPlayer(p){
   const skG=games.filter(x=>!x.gkr),gkG=games.filter(x=>x.gkr);
   const kpi=(v,l)=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
   const back=`<button class="link" data-a="p-back">${ic("back")}${T("Tillbaka","Takaisin")}</button>`;
-  const role=dual?T("Utespelare och målvakt","Kenttäpelaaja ja maalivahti"):gkR&&!sk?T("Målvakt","Maalivahti"):T("Utespelare","Kenttäpelaaja");
+  const fdp=S.adv&&!(gkR&&!sk)?playerFD(p):null;
+  const role=dual?T("Utespelare och målvakt","Kenttäpelaaja ja maalivahti"):gkR&&!sk?T("Målvakt","Maalivahti"):fdp?FD_L()[fdp]:T("Utespelare","Kenttäpelaaja");
   const hd=head(`#${esc(p.nr)} ${esc(p.name)}`,esc([s.lag,role,s.sasong].filter(Boolean).join(" · ")),fl,{logo:ownName(s),copy:false});
   const cards=[],h2=(t,n)=>dual?`<h2>${t} <span class="mu">· ${n} ${n===1?T("match","ottelu"):T("matcher","ottelua")}</span></h2>`:"";
   if(dual)cards.push(`<div class="card"><div class="kpis">${kpi(tot.tgp,T("Matcher","Ottelut"))}${kpi(tot.gp,T("Utespelare","Kenttäp."))}${kpi(tot.gdr,T("Målvakt","Maalivahti"))}${kpi(tot.pts+tot.gpts,T("Poäng","Pisteet"))}</div></div>`);

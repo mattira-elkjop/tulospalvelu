@@ -255,3 +255,39 @@ function advPrepInsights(opp,ms){
   if(P.gp&&P.secA>=240)out.push(T(`Boxplay mot ${opp}: ${P.ga} insläppta på ${fmtMS(P.secA)} i boxplay.`,`Alivoima vastaan ${opp}: ${P.ga} päästettyä ajassa ${fmtMS(P.secA)}.`));
   return out;
 }
+
+/* ---------- position: forward eller back ----------
+   Laguppställningen per match (getsummary RoleAbbrv) anger position i de högre serierna:
+   KH/VL/OL (center, vänster-, högerforward) och VP/OP (vänster-, högerback), ibland med nummer
+   ("7. P" = sjunde back, "13. H" = trettonde forward). KP (utespelare) säger inget om positionen.
+   Analys 2026-12-16 (21 nivåer, 400 matcher, 14 600 rader): position finns i alla matcher i U16–U20
+   SM och Mestis, delvis i Suomi-sarja och U15, nästan aldrig i U13–U14 och de lägre divisionerna.
+   Av spelare med minst 3 matcher med position hade 97 % samma position (forward/back) i alla.
+   Stämmer med Leijonat TV:s position för 19 av 19 spelare i en U20-match.
+   Regel (playerFD): minst 3 matcher med position, och minst 80 % av dem samma, annars "FD" (spelar
+   båda). Färre matcher: ingen position. Målvakter får ingen. Bara med avancerad analys. */
+function roleFD(r){
+  r=String(r||"").trim().replace(/^\d+\.\s*/,"");
+  if(/^(KH|VL|OL|H|VH|OH|LH|RH|C|F)$/.test(r))return "F";
+  if(/^(VP|OP|P|D)$/.test(r))return "D";
+  return null;
+}
+function playerFD(p){
+  const s=cur();if(!s||!p)return null;
+  let f=0,d=0;
+  s.matches.forEach(m=>{if(!m.fd)return;if((m.fd.F||[]).includes(p.id))f++;else if((m.fd.D||[]).includes(p.id))d++});
+  const n=f+d;if(n<3)return null;
+  return f/n>=.8?"F":d/n>=.8?"D":"FD";
+}
+const FD_L=()=>({F:T("Forward","Hyökkääjä"),D:T("Back","Puolustaja"),FD:T("Forward och back","Hyökkääjä ja puolustaja")});
+const FD_PL=()=>({F:T("Forwards","Hyökkääjät"),D:T("Backar","Puolustajat")});
+/* Positionsvalet visas när minst hälften av utespelarna med matcher har en känd position */
+function hasFD(){
+  const s=cur();if(!S.adv||!s||!s.matches.some(m=>m.fd))return false;
+  const sk=computeStats(s.matches).filter(r=>!r.p.hide&&r.gp>0);
+  return sk.length>0&&sk.filter(r=>playerFD(r.p)).length>=sk.length/2;
+}
+const fpos=()=>hasFD()&&(S.fpos==="F"||S.fpos==="D")?S.fpos:"";
+const posSel=v=>plSel("f-pos",T("Position","Pelipaikka"),[["",T("Alla positioner","Kaikki pelipaikat")],["F",FD_PL().F],["D",FD_PL().D]],v);
+/* Serielistan: positionen från seriens spelarlista (getplayers RoleAbbrv: H, P, KP, MV) */
+const hasSerFD=s=>S.adv&&(s.tpSeries||[]).filter(r=>r.r).length>=(s.tpSeries||[]).length/2&&(s.tpSeries||[]).length>0;
