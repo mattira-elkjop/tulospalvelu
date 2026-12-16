@@ -80,6 +80,10 @@ export async function crawl(opts = {}) {
     catch (e) { if (e.status === 404) { log("Registret är inte kopplat till Workern (ingen D1-databas). Inget att göra."); return st; } throw e; }
     if (season < now && state.season && state.season.done) { log(`Säsong ${season}: klar sedan tidigare`); continue; }
     const have = new Map(state.series || []), haveG = new Map(state.games || []);
+    // Samma spelarlista i flera delserier (hela nivåns lista, t.ex. U14 Valkoinen 2025–26): raderna
+    // skrivs bara för den första, de andra sparas med samma hash utan rader (Workern räknar dem en gång).
+    const owner = new Map();
+    for (const [id, h] of have) if (h && !String(h).startsWith("p") && !owner.has(h)) owner.set(h, id);
     const levels = ((await get("helpers/getlevels", { season })) || []).filter(l => junior(l.LevelName));
     const subs = [];
     for (const l of levels) {
@@ -89,7 +93,7 @@ export async function crawl(opts = {}) {
         for (const x of (await get("serie/helpers/getsubseries", { season, levelid: l.LevelID, districtid: d })) || [])
           if (!subs.some(o => o.id === x.subSerieId)) subs.push({ id: x.subSerieId, name: x.subSerieName, level: l.LevelName });
     }
-    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0;
+    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0, dups = 0;
     /* Serie utan spelarstatistik: matcherna ur protokollen. Ger true när alla matcher är sparade. */
     async function fromProtocols(sub) {
       const list = protoGames(await get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }))
@@ -131,8 +135,10 @@ export async function crawl(opts = {}) {
         }
         const hash = fnv(JSON.stringify(R));
         if (have.get(sub.id) === hash) { same++; done++; continue; }
-        await post({ season, ssid: sub.id, name: sub.name, level: sub.level, hash, rows: R });
-        saved++; done++; rows += R.length;
+        const dup = owner.has(hash) && owner.get(hash) !== sub.id;
+        await post({ season, ssid: sub.id, name: sub.name, level: sub.level, hash, rows: dup ? [] : R });
+        if (!dup) { owner.set(hash, sub.id); rows += R.length; } else dups++;
+        saved++; done++;
       } catch (e) {
         if (e.ingest) throw e;
         fail++;

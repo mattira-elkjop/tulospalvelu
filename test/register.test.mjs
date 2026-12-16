@@ -161,3 +161,36 @@ test("nattligt jobb: serie utan spelarstatistik räknas ur protokollen, bara nya
   c = await (await call(e, "career?pid=107")).json();
   assert.deepEqual(c.rows.map(r => [r.gp, r.src || ""]), [[30, ""]]);
 });
+
+test("register: nivåns hela lista i varje delserie räknas en gång och ersätter spelarens andra rader på nivån", async () => {
+  const e = env();
+  // Delserierna 21–23 ger samma lista (hela nivåns, även medaljmatcherna), 24 är medaljmatcherna, 30 en annan nivå
+  const all = [[501, 7, "Lag", 25, 6, 4, 2, 2012], [502, 7, "Lag", 20, 1, 1, 0, 2012]];
+  for (const ssid of [21, 22, 23]) await post(e, { season: 2026, ssid, name: "U14 B, lohko " + ssid, level: "U14 Valkoinen ", hash: "nivå", rows: all });
+  await post(e, { season: 2026, ssid: 24, name: "U14 B mitalipelit", level: "U14 Valkoinen", hash: "m", rows: [[501, 7, "Lag", 5, 2, 1, 0, 2012]] });
+  await post(e, { season: 2026, ssid: 30, name: "U15 C, lohko 1", level: "U15 Keltainen", hash: "x", rows: [[501, 7, "Lag", 3, 1, 0, 0, 2012]] });
+  await post(e, { season: 2026, done: 1, n: 5 });
+  const c = await (await call(e, "career?pid=501")).json();
+  assert.deepEqual(c.rows.map(x => [x.ssid, x.sn, x.gp, x.agg || 0]).sort((a, b) => a[0] - b[0]), [[21, "U14 Valkoinen", 25, 1], [30, "U15 C, lohko 1", 3, 0]],
+    "en rad för nivån (inte tre), medaljmatcherna ingår redan, annan nivå finns kvar");
+});
+
+test("nattligt jobb: samma lista i flera delserier skrivs bara en gång", async () => {
+  const e = env();
+  const list = [{ PlayerID: 501, TeamID: 7, TeamAbbrv: "L", PlayerGames: 3, PlayerGoals: 1, PlayerAssists: 2, PlayerPenaltyMin: 0, Yob: "2012" },
+    { PlayerID: 502, TeamID: 7, TeamAbbrv: "L", PlayerGames: 3, PlayerGoals: 0, PlayerAssists: 0, PlayerPenaltyMin: 0, Yob: "2012" }];
+  const fetchFn = async (url, init) => {
+    const u = new URL(url), p = u.pathname.slice(1), q = Object.fromEntries(u.searchParams);
+    if (p === "ingest" || p === "crawl-state") return call(e, p + (u.search || ""), init);
+    const J = b => new Response(JSON.stringify(b), { status: 200 });
+    if (p === "helpers/getlevels") return J([{ LevelID: 1, LevelName: "U14 Valkoinen" }]);
+    if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+    if (p === "serie/helpers/getsubseries") return J([10, 11, 12].map(id => ({ subSerieId: id, subSerieName: "U14 B, lohko " + id })));
+    if (p === "helpers/getplayers") return J({ Players: list });
+    return new Response("{}", { status: 404 });
+  };
+  const s = await crawl({ fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 1, key: KEY, log: () => {} });
+  assert.equal(s.written, 3 + 2 + 1, "tre serierader, två spelarrader en gång, klarmarkering");
+  const c = await (await call(e, "career?pid=501")).json();
+  assert.equal(c.rows.length, 1); assert.equal(c.rows[0].sn, "U14 Valkoinen");
+});

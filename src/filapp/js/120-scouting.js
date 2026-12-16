@@ -93,7 +93,7 @@ function regMerge(car,reg){
   reg.seasons.filter(s=>s.done).forEach(s=>inReg.add(s.season));
   /* src "p" = räknat ur matchprotokollen (serier utan publicerad statistik, U13): registret har då
      också målvaktssiffrorna (gq), och målvaktslistan (tom för dessa serier) hämtas inte. */
-  const rr=reg.rows.filter(r=>inReg.has(r.season)).map(r=>({season:r.season,ssid:r.ssid,sn:r.sn||"",t:r.team,tid:r.tid,gp:r.gp||0,g:r.g||0,a:r.a||0,u:r.u||0,
+  const rr=reg.rows.filter(r=>inReg.has(r.season)).map(r=>({season:r.season,ssid:r.ssid,sn:r.sn||"",lv:r.lv||"",...(r.agg?{agg:1}:{}),t:r.team,tid:r.tid,gp:r.gp||0,g:r.g||0,a:r.a||0,u:r.u||0,
     ...(r.src==="p"?{src:"p",gq:1,gg:r.gg||0,gpl:r.gpl||0,gga:r.gga||0,gsv:r.gsv||0}:{})}));
   /* Målvaktssiffror (från målvaktslistan, inte registret) behålls om raden är oförändrad */
   const was=new Map(car.rows.map(r=>[r.season+":"+r.ssid+":"+r.tid,r]));
@@ -181,7 +181,7 @@ async function careerLoad(id){
       for(const l of levels){
         const ds=(await tpRetry("helpers/getdistricts",{season,levelId:l.LevelID}))||[];
         for(const d of (ds.length?ds.map(o=>o.DistrictID):[0]))
-          ((await tpRetry("serie/helpers/getsubseries",{season,levelid:l.LevelID,districtid:d}))||[]).forEach(o=>{if(!subs.some(q=>q.id===o.subSerieId))subs.push({id:o.subSerieId,n:o.subSerieName})});
+          ((await tpRetry("serie/helpers/getsubseries",{season,levelid:l.LevelID,districtid:d}))||[]).forEach(o=>{if(!subs.some(q=>q.id===o.subSerieId))subs.push({id:o.subSerieId,n:o.subSerieName,lv:String(l.LevelName||"").trim()})});
       }
       let k=0,fail=0;
       if(scope==="near"&&clubs&&clubs.size){
@@ -204,7 +204,7 @@ async function careerLoad(id){
         try{
           const r=await tpRetry("helpers/getplayers",{season,subSerieId:sub.id,type:0,teamid:0,nop:9999,lang:"fi",pid:id});
           ((r&&r.Players)||[]).filter(p=>p.PlayerID===id).forEach(p=>{
-            rows.push({season,ssid:sub.id,sn:sub.n,t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0});
+            rows.push({season,ssid:sub.id,sn:sub.n,lv:sub.lv,t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0});
             if(clubs&&p.AssociationID)clubs.add(p.AssociationID);
           });
         }catch(e){if(e.status===429)throw e;fail++}
@@ -308,9 +308,23 @@ function ownCareerRows(id){
 }
 /* Sparad karriär + egna rader för serier som karriären saknar */
 function careerRows(id,c){
-  const rows=c?c.rows.slice():[];
+  const rows=careerTotals(c?c.rows.slice():[]);
   ownCareerRows(id).forEach(o=>{if(!rows.some(r=>r.season===o.season&&r.ssid===o.ssid))rows.push(o)});
   return rows.sort((a,b)=>b.season-a.season||b.gp-a.gp);
+}
+/* Nivåns hela lista i varje delserie (t.ex. U14 Valkoinen och Sininen 2025–26): samma siffror för
+   spelaren i flera delserier på samma nivå. Registret märker sådana rader (agg, exakt via listans hash).
+   Direktsökta rader känns igen på samma siffror i minst 3 delserier på samma nivå och i samma lag (en
+   slump är osannolik). Raden räknas en gång med nivåns namn och ersätter spelarens andra rader på
+   samma nivå i samma lag (de ingår redan i nivåns siffror). Samma regel som Workerns levelTotals. */
+function careerTotals(rows){
+  const k=r=>[r.season,r.tid,r.lv,r.gp,r.g,r.a,r.u].join("|"),n=new Map();
+  rows.filter(r=>r.lv&&!r.src).forEach(r=>{const x=k(r);n.set(x,(n.get(x)||new Set()).add(r.ssid))});
+  const agg=r=>r.agg||(r.lv&&!r.src&&(n.get(k(r))||new Set()).size>=3);
+  const keep=new Map(),lv=new Set();
+  rows.filter(agg).sort((a,b)=>a.ssid-b.ssid).forEach(r=>{const x=k(r);if(keep.has(x))return;keep.set(x,{...r,sn:r.lv||r.sn,agg:1});lv.add(r.season+"|"+r.tid+"|"+r.lv)});
+  if(!keep.size)return rows;
+  return [...keep.values(),...rows.filter(r=>!agg(r)&&!(r.lv&&lv.has(r.season+"|"+r.tid+"|"+r.lv)))];
 }
 function careerCard(x){
   if(!REG[x.id])setTimeout(()=>careerReg(x.id),0);

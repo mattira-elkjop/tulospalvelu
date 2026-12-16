@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
+ careerTotals,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -1292,4 +1292,16 @@ test("avancerad analys: positionsval i Hela serien ur seriens spelarlista", asyn
   const html = A.viewSeries();
   assert.ok(/beta/i.test(html), "backen"); assert.ok(!/alfa/i.test(html) && !/epsilon/i.test(html), "inga forwards"); assert.ok(html.includes("Backar"), "rubriken");
   assert.ok(/<div class="rk r1">1<\/div><div class="nm"><span>Testi Beta/i.test(html), "placeringen räknas bland backarna");
+});
+
+test("karriär: nivåns hela lista i varje delserie (direktsökning) räknas en gång", () => {
+  const A = makeApp(baseData());
+  const r = (ssid, sn, lv, gp, g, a, o = {}) => ({ season: 2026, ssid, sn, lv, t: "L", tid: 7, gp, g, a, u: 2, ...o });
+  const rows = [r(1, "U14 B, lohko 1a", "U14 Valkoinen", 25, 6, 4), r(2, "U14 B, lohko 1b", "U14 Valkoinen", 25, 6, 4), r(3, "U14 B, lohko 2", "U14 Valkoinen", 25, 6, 4),
+    r(4, "U14 B mitalipelit", "U14 Valkoinen", 5, 2, 1), r(5, "U15 C, lohko 1", "U15 Keltainen", 3, 1, 0),
+    // två delserier med samma siffror är inte nog (kan vara en slump)
+    r(6, "U16 lohko 1", "U16 Suomi-sarja", 2, 0, 0, { season: 2025 }), r(7, "U16 jatkosarja", "U16 Suomi-sarja", 2, 0, 0, { season: 2025 })];
+  const out = A.careerTotals(rows).map(x => [x.ssid, x.sn, x.gp]).sort((a, b) => a[0] - b[0]);
+  assert.deepEqual(plain(out), [[1, "U14 Valkoinen", 25], [5, "U15 C, lohko 1", 3], [6, "U16 lohko 1", 2], [7, "U16 jatkosarja", 2]]);
+  assert.equal(A.careerTotals([r(5, "x", "", 3, 1, 0)]).length, 1, "rader utan nivå (äldre sparade) lämnas orörda");
 });

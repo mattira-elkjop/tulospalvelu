@@ -149,6 +149,22 @@ async function ensureSchema(db) {
 
 const out = (json, body, status = 200) => json(JSON.stringify(body), status);
 
+/* Vissa nivåer (t.ex. U14 Valkoinen och Sininen 2025–26) ger hela nivåns spelarlista i varje delserie,
+   med alla nivåns matcher (även medaljmatcherna). Sådana delserier har samma hash (agg). Spelarens rad
+   ur den listan räknas en gång, med nivåns namn, och ersätter spelarens andra rader på samma nivå i
+   samma lag (de ingår redan i nivåns siffror). Samma regel finns i appen (careerTotals). */
+export function levelTotals(rows) {
+  const keep = new Map(), lv = new Set();
+  rows.filter(x => x.agg).sort((a, b) => a.ssid - b.ssid).forEach(x => {
+    const k = x.season + "|" + x.h + "|" + x.tid;
+    if (keep.has(k)) return;
+    keep.set(k, { ...x, sn: x.lv || x.sn, agg: 1 });
+    if (x.lv) lv.add(x.season + "|" + x.tid + "|" + x.lv);
+  });
+  const rest = rows.filter(x => !x.agg && !(x.lv && lv.has(x.season + "|" + x.tid + "|" + x.lv)));
+  return [...keep.values(), ...rest].map(({ h, agg, ...x }) => (agg ? { ...x, agg: 1 } : x));
+}
+
 /* GET /career?pid= : spelarens alla rader och vilka säsonger registret täcker */
 async function career(env, url, json) {
   if (!env || !env.DB) return out(json, { error: "no register" }, 404);
@@ -156,11 +172,12 @@ async function career(env, url, json) {
   if (!Number.isInteger(pid) || pid <= 0) return out(json, { error: "pid" }, 400);
   try {
     const [r, s] = await env.DB.batch([
-      env.DB.prepare(`SELECT s.season, s.ssid, s.tid, s.team, s.gp, s.g, s.a, s.u, s.yob, r.name AS sn
+      env.DB.prepare(`SELECT s.season, s.ssid, s.tid, s.team, s.gp, s.g, s.a, s.u, s.yob, r.name AS sn, TRIM(COALESCE(r.level, '')) AS lv,
+          (COALESCE(r.hash, '') <> '' AND EXISTS (SELECT 1 FROM series o WHERE o.season = r.season AND o.hash = r.hash AND o.ssid <> r.ssid)) AS agg, r.hash AS h
         FROM stats s LEFT JOIN series r ON r.season = s.season AND r.ssid = s.ssid WHERE s.pid = ?`).bind(pid),
       env.DB.prepare("SELECT season, done, n, at FROM seasons"),
     ]);
-    const rows = r.results || [];
+    const rows = levelTotals(r.results || []);
     // Rader ur matchprotokollen (serier utan publicerad statistik). Tabellen saknas innan något matats in.
     let p = [];
     try {
