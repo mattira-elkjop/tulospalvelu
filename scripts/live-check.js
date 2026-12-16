@@ -64,9 +64,25 @@ const check = (ok, msg) => { console.log((ok ? "OK   " : "FEL  ") + msg); if (!o
       const goals = s.goals.length + s.ga.length;
       check(goals > 0, `${label}: mål i protokollen (${goals})`);
       check(full.some(m => (m.gk || []).length), `${label}: målvaktsdata`);
+      // Avancerad analys: powerplay-tid (PeriodPPMins "mm:ss-mm:ss") och utvisningarnas orsak
+      const ppm = full.filter(m => m.sheet.ps && Array.isArray(m.sheet.ps.ppm) && m.sheet.ps.ppm.length);
+      check(ppm.length === full.length && ppm.every(m => m.sheet.ps.ppm.every(x => /^\d+:\d{2}-\d+:\d{2}$/.test(x))), `${label}: powerplay-tid i protokollen (${ppm.length}/${full.length})`);
+      const pens = s.pens.filter(x => full.some(m => m.id === x.mid));
+      if (pens.length) check(pens.filter(x => x.c && x.c !== "ot").length / pens.length >= 0.9, `${label}: utvisningsorsaker grupperade (${pens.filter(x => x.c && x.c !== "ot").length}/${pens.length})`);
+      if (label === "U20") check(full.filter(m => m.fd).length >= full.length * 0.8, `${label}: position i laguppställningen (${full.filter(m => m.fd).length}/${full.length})`);
     } else console.log(`INFO ${label}: inga spelade matcher ännu den här säsongen`);
     check(!!s.tpTable && s.tpTable.rows.length > 1, `${label}: tabell (${s.tpTable ? s.tpTable.rows.length : 0} lag)`);
     if (needStats) check((s.tpSeries || []).length > 50, `${label}: serielista (${(s.tpSeries || []).length} spelare)`);
+    // Skott, tekningar och istid per spelare: fylls i för U20 SM-sarja (några dagar efter matchen,
+    // kontrollerat 2026-12-16), tomma i alla andra juniorserier. Säg till den dag de fylls i för U13.
+    if (full.length) {
+      const m = full[Math.max(0, full.length - 6)];
+      const sum = await A.tp("game/helpers/getsummary", { gameid: m.gid, season, subSerieId: t.ssid, gamelength: 60 }).catch(() => null);
+      const pl = sum ? [...((sum.HomeTeamGameRoster || {}).Players || []), ...((sum.AwayTeamGameRoster || {}).Players || [])].filter(x => x.RoleAbbrv !== "MV") : [];
+      const filled = ["Shots", "WinFO", "LossFO", "Shifts", "Toi"].filter(k => pl.some(x => Number(x[k]) > 0));
+      if (label === "U20") console.log(`INFO ${label}: per spelare ifyllt: ${filled.join(", ") || "inget"}`);
+      else console.log(filled.length ? `NYTT ${label}: tulospalvelu fyller nu i ${filled.join(", ")} per spelare (kan användas i appen)` : `INFO ${label}: skott, tekningar och istid per spelare är fortfarande tomma`);
+    }
   }
   if (failures.length) { console.error(`\n${failures.length} kontroll(er) misslyckades. Tulospalvelu kan ha ändrat sina anrop.`); process.exit(1); }
   console.log("\nAlla kontroller gick igenom.");

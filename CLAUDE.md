@@ -64,6 +64,19 @@ Ren JS utan ramverk. `render()` bygger om `#app` via `innerHTML`. Klick hanteras
 - Proxyinställningen är borttagen ur appen. `lp_proxy` kan fortfarande sättas i webbläsarens konsol vid utveckling.
 - Förklaringstexter för utvecklare (källor, registret, proxy, hämtningslogik) är borttagna ur appen. Rader från appens egna protokoll eller registrets protokollrader märks med `data-src` i stället för synlig text.
 
+### Avancerad analys (`130-analys.js`)
+
+Av som standard (`S.adv`, `lp_adv`, per enhet, inte i CSV, räknas inte som osparad ändring). Slås på under Inställningar ("Visa avancerad analys") eller med länken "Avancerad analys ›" längst ned i Laget och på spelarsidan. Avstängd ser appen ut som förut. Korten märks "Avancerat/Edistynyt". Allt räknas ur protokoll och laguppställningar som redan hämtats, inga extra anrop.
+
+- **Powerplay i tid:** protokollets `PeriodSummary.PeriodPPMins` ("03:00-00:31" = hemmalagets och bortalagets tid i powerplay per period, sista = totalt) sparas i `m.sheet.ps.ppm`. Förbundet räknar bort 4 mot 4 och utvisningar som slutar vid mål (kontrollerat för hand mot utvisningar och mål i två matcher). Laget: powerplay och boxplay per match och mål per 10 minuter. Matchvyn: raden Tid i powerplay. Ett värde i förlängningen i en U20-match (2:39) saknade utvisning i förlängningen; perioderna 1–3 stämmer.
+- **Utvisningar per typ** (`penCat`): Klubba (hakning, slag, slag på skridsko, hög klubba, tackling med klubban …), Hålla (fasthållning, hindra), Fysiskt (hårt spel, mot huvudet, sargen, armbåge …), Uppförande, Lag (för många spelare, fördröjning), Övrigt. Engelsk orsak först, annars finsk. Bara 2–5 min räknas (ger powerplay); 10–20 min räknas för sig, straffslag inte. Egna utvisningar får `c` vid importen. MIF U13: alla 78 grupperade, ingen i Övrigt. Laget: per typ, per period, sista 2 min av en period, i ledning/oavgjort/underläge (det utvisade lagets läge).
+- **Matchsituationer** (`gameStates`): första målet, efter två perioder, lett eller legat under med 2 mål någon gång, mål per läge (ställningen strax före målet), mål sista 2 min av en period, svarsmål (inom 2 min efter ett insläppt mål). Periodlängd (`perLen`) ur målvakternas minuter: 15 min i U13, annars 20.
+- **Kombinationer** (`pointPairs`, `icePairs`): par som fått poäng på samma mål (minst 3). Par på isen ur `goal.ice`/`ga.ice` (officiell eller ifylld +/-), samma regel som +/- (inte powerplay, inte målvakter), bara när minst 60 % av målen har uppgiften (annars en förklaring). Spelarsidan: vilka spelaren gör poäng med.
+- **Inför matchen** får första målet och powerplay-tid mot motståndaren (`advPrepInsights`).
+- **Position** (`roleFD`, `playerFD`): laguppställningen per match (`getsummary` `RoleAbbrv`) anger KH/VL/OL (forward), VP/OP (back), ibland numrerat ("7. P", "13. H"). KP säger inget. Sparas per match i `m.fd = {F:[pid], D:[pid]}`. Spelaren får en position efter minst 3 matcher med position och minst 80 % samma, annars "Forward och back". Analys 2026-12-16 (21 nivåer, ca 400 matcher, 14 600 rader): position i alla matcher i U16–U20 SM och Mestis, delvis i Suomi-sarja och U15, nästan aldrig i U13–U14 och lägre divisioner. 97 % av spelarna med minst 3 matcher hade samma position i alla, och den stämde med Leijonat TV:s position för 19 av 19. Ett U20 SM-lag: 28 av 28 matcher med position, 1 av 32 spelare båda. Positionsvalet i Utespelare visas när minst hälften av utespelarna har en position (U13: aldrig). Hela serien: positionen ur `getplayers` (`H`/`P`, sparas som `r` i `tpSeries`), placeringen räknas bland forwards eller backar.
+
+Ej tillgängligt (kontrollerat 2026-12-16): vem som drog på sig en utvisning. `SufferLinkID`/`SuffererJersey` är spelaren som **sitter av** utvisningen (samma som den utvisade i 19 av 22, annars lagstraff eller en lagkamrat som sitter av). Skott, tekningar, istid och byten per spelare (`getsummary` `Shots`, `WinFO`/`LossFO`, `Toi`, `Shifts`) fylls bara i för U20 SM-sarja, några dagar efter matchen. Alla andra juniorserier har dem tomma.
+
 ### Datamodell (localStorage `lp_data_v1`)
 
 ```js
@@ -80,15 +93,16 @@ D = { v:2, last:ISO|null, changes:Number, seasons:[{
             gk?:[{pid, sv, ga, w:0|1, sec}],                 // egna målvakter i matchen (från protokollet)
             gkd?:[pid],                                      // målvakt i matchen: uppställd som MV (laguppställningen) eller vald i en egen match
             nostats?, ores?:[egna,insläppta],               // resultatmatch: officiellt resultat utan protokoll (U11–U12)
-            sheet?:{h, a, home, time, rink, spec, ft, ps:{n,g,sv,pim,pp}, refs, ev:[...], gk:[...]},  // protokollet för matchvyn
+            sheet?:{h, a, home, time, rink, spec, ft, ps:{n,g,sv,pim,pp,ppm}, refs, ev:[...], gk:[...]},  // protokollet för matchvyn
+            fd?:{F:[pid], D:[pid]},                       // position i matchen (laguppställningen), avancerad analys
             ltv?:{at, id?, v?, t?:{"g71":193, "u697":1083}, err?}}],  // Leijonat TV: sändnings-id och videosekund per mål/utvisning (nyckel typ+matchsekund)
   goals:[{id, mid, k?, so?, pp?, scorer, a1, a2, ice:[pid], ts}],  // k = händelse-ID ("Goal_9"), so = avgörande straffslag, pp = powerplay
   ga:[{id, mid, k?, so?, pp?, ice:[pid], ts}],
-  pens:[{id, mid, pid, min, ts}]
+  pens:[{id, mid, pid, min, ts, c?}]                       // c = utvisningstyp (penCat: st, ho, bo, co, te, ot)
 }]}
 ```
 
-Inställningar för gränssnittet ligger i separata `lp_*`-nycklar (tab, stat, top, hide, ftype, fper, view, sown, sid, mid, lang, proxy, clipper, carscope).
+Inställningar för gränssnittet ligger i separata `lp_*`-nycklar (tab, stat, top, hide, ftype, fper, view, sown, sid, mid, lang, proxy, clipper, carscope, adv, fpos, sfpos).
 
 Följda spelare, karriärer och klipp ligger utanför lagdatan och följer inte med i CSV-filen:
 
@@ -148,7 +162,7 @@ Rollen gäller per match (`roleIn(m,p)`): målvakt om spelaren står i `m.gk` (s
 
 `computeStats` räknar utespelarstatistik (`gp, g, a, u, pm`) bara i matcher som utespelare och målvaktsstatistik bara i matcher som målvakt: `gdr` (matcher som målvakt, även reserv), `ggp` (i mål), `sv, gga, gsh` (skott med kända räddningar, `pct = sv/gsh`), `gw, gsec`, och mål, assist och utvisningsminuter som målvakt (`gg, gas, gu`, `gpts`). `tgp` = alla matcher. Målvaktsmatcher ger ingen +/- (tulospalvelu listar aldrig målvakter i `Plus`/`Minus`, kontrollerat i 54 listor i U20). Egen match med en vald målvakt (`gkManual`): insläppta och vinst från resultatet, inga räddningar eller minuter. Med flera valda målvakter räknas bara matchen. Gäller aldrig låsta matcher.
 
-Utespelarlistan visar spelare med matcher som utespelare (eller positionen UP och inga målvaktsmatcher), målvaktslistan spelare med målvaktsmatcher (eller positionen MV). Målvaktslistan får kolumnen P (mål + assist som målvakt) när någon har poäng. Spelarsidan för en spelare med båda rollerna: totalkort (matcher, varav som utespelare och som målvakt), kortet Som utespelare (poängkurvan bara för de matcherna), kortet Som målvakt (med poäng, utvisningsminuter och reservmatcher) och två matchtabeller. Matchvyns flik Laget: målvakten i matchen står bland målvakterna med sina poäng och utvisningar, inte bland utespelarna. Spelarfliken: "16 matcher (11 som målvakt)". `TP_SHEET_V` = 4 hämtar om matcherna en gång så att `gkd` fylls i.
+Utespelarlistan visar spelare med matcher som utespelare (eller positionen UP och inga målvaktsmatcher), målvaktslistan spelare med målvaktsmatcher (eller positionen MV). Målvaktslistan får kolumnen P (mål + assist som målvakt) när någon har poäng. Spelarsidan för en spelare med båda rollerna: totalkort (matcher, varav som utespelare och som målvakt), kortet Som utespelare (poängkurvan bara för de matcherna), kortet Som målvakt (med poäng, utvisningsminuter och reservmatcher) och två matchtabeller. Matchvyns flik Laget: målvakten i matchen står bland målvakterna med sina poäng och utvisningar, inte bland utespelarna. Spelarfliken: "16 matcher (11 som målvakt)". `TP_SHEET_V` = 4 hämtade om matcherna en gång så att `gkd` fylls i, 5 för powerplay-tid, utvisningstyp och position.
 
 ### Vyer i Lista
 
@@ -249,9 +263,14 @@ Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. U1
 - Karriärregistret (2026-12-14): 42 tester (registrets SQL mot node:sqlite, inmatning med nyckel, ofärdig säsong används inte, jobbet skriver bara ändrade serier och hoppar över klara säsonger, inga namn i loggen, närområdet och Hela landet i appen). Jobbet mot riktiga tulospalvelu med lokal SQLite i stället för D1 (25 min, säsongen 2025–26): 27 juniornivåer, 260 serier, 235 hann sparas (66 000 rader, 15 000 spelare, 3 MB), ca 10 serier per minut, 7 gånger 429. En hel säsong tar alltså ca 30 min och 66 000 skrivna rader, så första fyllningen av 10 säsonger tar ca 8 nätter (skrivgränsen), sedan skrivs bara ändrade rader. Närområdet i appen, U18-spelare utan register: pågående säsong klar på 45 s (2 serier hittade), föregående säsong 47 serier i närområdet och ca 10 serier per minut på grund av 429. För SM-nivåer är närområdet nästan hela landet (klubbar från hela landet), så tidigare säsonger klarar inte två minuter utan registret. I drift (2026-12-14): första Actions-körningen gick igenom säsongen 2026–27 på 18 min (171 serier, klar) och fortsatte med 2025–26. `career?pid=` svarar på 0,2 s och ger samma rader som direktsökningen för en U18-spelare. D1: inmatningen läser inga rader, ca 0,2 ms per fråga. Appen mot registret i webbläsaren: U18-spelaren visade 2026–27 från registret 0,2 s efter att sidan öppnats, knappen "Sök saknade säsonger (5)". Testerna är nu 44. Efter omgörningen av utseendet (2026-12-14): 54 tester, skärmbilder av alla vyer mot riktig MIF-data via `proxy/server.js`, inga JS-fel.
 - Målvakt och utespelare (2026-12-14): 48 tester. I webbläsaren mot riktig MIF U13-data via `proxy/server.js` (startas med `NODE_USE_ENV_PROXY=1` bakom en proxy): spelaren med båda rollerna fick 16 matcher, 5 som utespelare (1 assist, 16 utv.min) och 11 som målvakt (367 räddningar, 69 insläppta, 12 utv.min), samma som laguppställningar och protokoll. Inga JS-fel. Karriärens målvaktsanrop kontrollerat mot en U15-spelare (6 matcher, 21 insläppta, 171 räddningar). **Inte verifierat:** målvaktskarriären genom den driftsatta Workern (den måste driftsättas på nytt).
 - Egna lag i karriären (2026-12-14): en MIF-spelare fick 2026–27 U13 Valkoinen 17 matcher 2+2 från protokollen, samma som spelarsidan. Raderna har också målvaktsfälten (`gg`, `gpl`, `gga`, `gsv`) så att karriärens uppdelning i utespelare och målvakt fungerar.
+- Avancerad analys (2026-12-16): 64 tester. I webbläsaren mot riktig data via `proxy/server.js`, inga JS-fel: MIF U13 (20 matcher, powerplay-tid i alla 20, 78 utvisningar grupperade, summorna stämmer med de enkla korten: 9 PP-mål, 18 insläppta i boxplay, 69–134 i mål per läge), matchvyn (MIF–APV: 0:28 + 3:32 = 4:00 = två APV-utvisningar, 6:00 = tre MIF-utvisningar), och ett U20 SM-lag (position i 28 av 28 matcher, Backar-filtret i Utespelare och Hela serien).
 - **Inte testat på riktiga telefoner.**
 
 ## Idéer som inte är gjorda
+
+- Skott, skottprocent, tekningar och istid per spelare för U20 SM-sarja (`getsummary` har dem några dagar efter matchen, inga andra juniorserier).
+- Inmatning under matchen (skott, tekningar, vilka som är på isen) för yngre serier, om någon ber om det.
+- Scouting ur karriärregistret: percentiler, genombrott och nivåjämförelse (planerat, se analysen i sessionen 2026-12-16).
 
 - Dela listor och matchrapporter som bild direkt till WhatsApp.
 - Delad lagdata mellan flera ledare (Worker + KV + lagkod), men namnen hamnar då på en server.
