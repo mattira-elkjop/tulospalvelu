@@ -13,6 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
+ penCat,ppSecs,advTeam,advPlayerCards,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -62,7 +63,7 @@ function makeApp(data, opts = {}) {
       if (data.tp && data.tp[p]) body = data.tp[p](q);
       else if (p === "helpers/getgames") body = [{ Games: data.games }];
       else if (p === "helpers/getteamserieroster") body = { Players: data.squad || ROSTER };
-      else if (p === "gamereport/getgamereportdata") body = { GamesUpdate: [{ Id: Number(q.gameid) }], GameLogsUpdate: data.reports[q.gameid] || [], GoalkeeperSummary: (data.gk || {})[q.gameid] || [] };
+      else if (p === "gamereport/getgamereportdata") body = { GamesUpdate: [{ Id: Number(q.gameid) }], GameLogsUpdate: data.reports[q.gameid] || [], GoalkeeperSummary: (data.gk || {})[q.gameid] || [], PeriodSummary: (data.ps || {})[q.gameid] };
       else if (p === "game/helpers/getsummary") body = { HomeTeamGameRoster: { Players: data.rosters[q.gameid] || [] }, AwayTeamGameRoster: { Players: [] } };
       else if (p === "serie/helpers/getsubserie") body = data.sub || { playerStatistics: false, showStandings: false, winPoints: 2, serieId: 9 };
       else if (p === "serie/helpers/getstandings" && data.standings) body = data.standings;
@@ -1117,4 +1118,80 @@ test("utvisningsorsaker: förbundets svenska namn, finska från protokollet", ()
   assert.equal(A.penReason(r("PS Cause: Hooking", "RL Syy: Koukkaaminen")), "Straffslag, orsak: hakning");
   A.setLang("fi");
   assert.equal(A.penReason(r("Hooking", "Koukkaaminen")), "Koukkaaminen");
+});
+
+/* ---------- avancerad analys ---------- */
+const penX = (team, t, jersey, min, en, fi = "", period = 1) => ({ Type: "Penalty", TeamId: team, Period: period, GameTime: t, Jersey: jersey, Name: "", PenaltyMinutesNumber: min, PenaltyReasonsEN: en, PenaltyReasonsFI: fi });
+function advData() {
+  const d = baseData();
+  d.reports[1001] = [
+    penX(OPP, 50, 9, 2, "Tripping", "Kampitus"),
+    goal("Goal_1", TID, 1, 100, 1, 0, 5, { FirstAssistJersey: 11, GoalType: "YV" }),
+    penX(TID, 300, 11, 2, "Hooking", "Koukkaaminen"),
+    penX(TID, 1100, 7, 2, "", "Kiinnipitäminen"),          // bara finsk orsak, sista 2 min av period 1 (20 min)
+    penX(TID, 1100, 7, 10, "Misconduct", "Käytösrangaistus"), // personligt straff, räknas för sig
+    goal("Goal_2", OPP, 2, 1500, 1, 1, 33),
+    penX(OPP, 1600, 9, 2, "Roughing", "Väkivaltaisuus", 2),   // 1–1, oavgjort
+    goal("Goal_3", TID, 3, 2500, 2, 1, 7),
+    penX(TID, 2600, 5, 2, "Too Many Players", "Liian monta pelaajaa jäällä", 3), // vi leder 2–1
+  ];
+  d.ps = { 1001: { PlayedPeriods: 3, PeriodGoals: [{ Goals: "1-0" }, { Goals: "0-1" }, { Goals: "1-0" }, { Goals: "2-1" }], PeriodSaves: [{ Saves: "5-4" }, { Saves: "6-5" }, { Saves: "9-6" }, { Saves: "20-15" }], PeriodPPMins: [{ PPMins: "01:00-02:00" }, { PPMins: "02:00-00:00" }, { PPMins: "00:00-02:00" }, { PPMins: "03:00-04:00" }] } };
+  d.gk = { 1001: [{ TeamName: "Hem", TeamGoalkeepers: [{ GkJersey: 90, GkSaves: [{ Period: 0, Saves: 20 }] }] }] };
+  d.reports[1001].unshift({ Type: "GK_start", TeamId: TID, Period: 1, GameTime: 0, GoalkeeperJersey: 90 });
+  d.games[0].GameEffTime = 3600;
+  return d;
+}
+
+test("avancerad analys: utvisningstyper (engelska, finska, straffslag, okänd)", () => {
+  const A = makeApp(baseData());
+  assert.equal(A.penCat({ en: "Tripping" }), "st");
+  assert.equal(A.penCat({ en: "PS Cause: Hooking" }), "st", "straffslagets orsak");
+  assert.equal(A.penCat({ en: "Interference on Skater" }), "ho");
+  assert.equal(A.penCat({ en: "Checking to the Head or Neck" }), "bo");
+  assert.equal(A.penCat({ en: "Unsportsmanlike conduct" }), "co");
+  assert.equal(A.penCat({ en: "Too Many Players" }), "te");
+  assert.equal(A.penCat({ en: "", fi: "Kiinnipitäminen" }), "ho", "finsk orsak när engelska saknas");
+  assert.equal(A.penCat({ en: "Something new" }), "ot");
+  assert.deepEqual([...A.ppSecs("03:00-00:31")], [180, 31]);
+  assert.equal(A.ppSecs("–"), null);
+});
+
+test("avancerad analys: powerplay-tid och utvisningar per typ och läge", async () => {
+  const A = makeApp(advData());
+  await A.tpSync(false);
+  const s = A.cur(), m = matchByGid(A, 1001);
+  assert.deepEqual([...m.sheet.ps.ppm], ["01:00-02:00", "02:00-00:00", "00:00-02:00", "03:00-04:00"], "PeriodPPMins sparas");
+  assert.deepEqual([...s.pens.filter(x => x.mid === m.id).map(x => x.c)], ["st", "ho", "co", "te"], "typ sparas på egna utvisningar");
+  const R = A.advTeam([m]);
+  assert.equal(R.pp.gp, 1); assert.equal(R.pp.sec, 180); assert.equal(R.pp.secA, 240, "hemmalag: första talet är vårt");
+  assert.equal(R.pp.g, 1, "YV-målet");
+  assert.deepEqual([...R.pen.n], [3, 2], "2–5 min: våra 3, deras 2");
+  assert.deepEqual([...R.pen.big], [1, 0], "10 min räknas för sig");
+  assert.deepEqual([...R.pen.cats.st], [1, 1]); assert.deepEqual([...R.pen.cats.ho], [1, 0]); assert.deepEqual([...R.pen.cats.bo], [0, 1]); assert.deepEqual([...R.pen.cats.te], [1, 0]);
+  assert.deepEqual([...R.pen.last2], [1, 0], "utvisningen 18:20 i period 1 (20-minutersperioder)");
+  assert.deepEqual([...R.pen.state.lead], [3, 0], "alla våra tre i ledning (1–0, 1–0, 2–1)");
+  assert.deepEqual([...R.pen.state.tie], [0, 2], "deras två vid 0–0 och 1–1");
+});
+
+test("avancerad analys: av som standard, länken slår på, korten syns i Laget, matchvyn och spelarsidan", async () => {
+  const A = makeApp(advData());
+  await A.tpSync(false);
+  A.S.view = "team";
+  let html = A.viewTeam();
+  assert.equal(A.S.adv, false);
+  assert.ok(html.includes('data-a="adv-on"') && html.includes("Avancerad analys"), "länken när det är avstängt");
+  assert.ok(!html.includes("Utvisningar per typ"));
+  A.click({ a: "adv-on" });
+  assert.equal(A.S.adv, true); assert.equal(A.store.get("lp_adv"), "true");
+  html = A.viewTeam();
+  assert.ok(html.includes("Powerplay och boxplay i tid") && html.includes("3:00") && html.includes("Utvisningar per typ") && html.includes("När utvisningarna kommer"));
+  assert.ok(!html.includes('data-a="adv-on"'));
+  const m = matchByGid(A, 1001);
+  A.setMid(m.id); A.S.mtab = "st";
+  assert.ok(A.viewMatch(m).includes("Tid i powerplay"));
+  const p = byNr(A, 7)[0];
+  assert.ok(A.viewPlayer(p).includes("Utvisningar per typ"));
+  A.S.adv = false;
+  assert.ok(!A.viewMatch(m).includes("Tid i powerplay"), "matchvyn utan avancerad analys");
+  assert.ok(A.viewPlayer(p).includes('data-a="adv-on"'));
 });

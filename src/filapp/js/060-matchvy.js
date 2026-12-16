@@ -85,6 +85,7 @@ function sheetStats(m){
       const pc=(a,b)=>a+b?Math.round(a/(a+b)*1000)/10:null;rows.push([T("Räddningsprocent","Torjuntaprosentti"),pc(sv[0],g[1]),pc(sv[1],g[0]),{f:v=>String(v).replace(".",",")+" %"}])}
     if(pim)rows.push([T("Utvisningsminuter","Jäähyminuutit"),pim[0],pim[1],{low:true}]);
     if(pp)rows.push([T("Mål i powerplay","Ylivoimamaalit"),pp[0],pp[1]]);
+    const ppt=ppTimeTotal(ps);if(ppt)rows.push(ppt);
     if(rows.length)html+=`<div class="card"><h2>${T("Matchen i siffror","Ottelu numeroina")}</h2>${cmpHead(sh.h,sh.a)}${cmpRows(rows)}</div>`;
   }
   const tr=sd=>` class="${sd}${(sd==="h")===sh.home?" own":""}"`;
@@ -95,7 +96,7 @@ function sheetStats(m){
     const shots=i=>{const g=G(i),v=SV(i);return g&&v?[v[1]+g[0],v[0]+g[1]]:null};
     const row=(label,ok,f)=>ok?`<tr class="ps"><td colspan="${cols.length+1}">${label}</td></tr>`+["h","a"].map((sd,j)=>`<tr${tr(sd)}><td>${logo(sd==="h"?sh.h:sh.a,"s")}${esc(sd==="h"?sh.h:sh.a)}</td>${idx.map(i=>{const v=f(i);return `<td>${v?v[j]:"–"}</td>`}).join("")}</tr>`).join(""):"";
     html+=`<div class="card"><h2>${T("Perioder","Erät")}</h2><table class="pt"><thead><tr><th></th>${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>
-      ${row(T("Mål","Maalit"),1,G)}${row(T("Skott på mål","Laukaukset maalia kohti"),(ps.sv||[]).length,shots)}${row(T("Räddningar","Torjunnat"),(ps.sv||[]).length,SV)}${row(T("Utvisningsminuter","Jäähyminuutit"),(ps.pim||[]).length,i=>pair(ps.pim[i]))}${row(T("Mål i powerplay","Ylivoimamaalit"),(ps.pp||[]).length,i=>pair(ps.pp[i]))}</tbody></table></div>`;
+      ${row(T("Mål","Maalit"),1,G)}${row(T("Skott på mål","Laukaukset maalia kohti"),(ps.sv||[]).length,shots)}${row(T("Räddningar","Torjunnat"),(ps.sv||[]).length,SV)}${row(T("Utvisningsminuter","Jäähyminuutit"),(ps.pim||[]).length,i=>pair(ps.pim[i]))}${row(T("Mål i powerplay","Ylivoimamaalit"),(ps.pp||[]).length,i=>pair(ps.pp[i]))}${row(T("Tid i powerplay","Ylivoima-aika"),S.adv&&ppTimeTotal(ps),i=>{const v=ppSecs((ps.ppm||[])[i]);return v&&v.map(fmtMS)})}</tbody></table></div>`;
   }
   if(sh.gk&&sh.gk.length)html+=`<div class="card"><h2>${T("Målvakter","Maalivahdit")}</h2><table class="pt"><thead><tr><th></th><th>${T("Rädd","Torj")}</th><th>${T("Insl","PM")}</th><th>%</th><th>Min</th></tr></thead><tbody>${sh.gk.map(q=>`<tr${tr(q.s)}><td>${logo(q.s==="h"?sh.h:sh.a,"s")}#${q.nr} ${esc(q.n)}${q.w?` <b class="win">${T("vinst","voitto")}</b>`:""}</td><td>${q.sv}</td><td>${q.ga}</td><td>${fmtPct(q.sv+q.ga?q.sv/(q.sv+q.ga):-1)}</td><td>${Math.round((q.sec||0)/60)}</td></tr>`).join("")}</tbody></table></div>`;
   if(sh.refs&&sh.refs.length)html+=`<div class="card"><h2>${T("Domare","Tuomarit")}</h2><table class="pt"><tbody>${sh.refs.map(r=>`<tr><td>${esc(r[1])}</td><td class="mu" style="text-align:right">${esc(refRole(r[0]))}</td></tr>`).join("")}</tbody></table></div>`;
@@ -268,7 +269,9 @@ function tpDataCard(){
 function viewData(){
   if(S.link)return linkCard();
   const when=D.last?new Date(D.last).toLocaleString(loc(),{dateStyle:"medium",timeStyle:"short"}):T("aldrig","ei koskaan");
-  return `${tpDataCard()}<div class="card"><h2>${T("Säkerhetskopia","Varmuuskopio")}</h2>
+  const adv=`<div class="card"><h2>${T("Avancerad analys","Edistynyt analytiikka")}</h2><label class="switch"><input type="checkbox" id="adv-toggle" ${S.adv?"checked":""}> ${T("Visa avancerad analys","Näytä edistynyt analytiikka")}</label>
+    <p class="note" style="margin:4px 0 0">${T("Fler siffror under Laget, på spelarsidan och i matchvyn: powerplay i tid, utvisningar per typ och läge, matchsituationer och kombinationer. Gäller den här enheten.","Lisää lukuja Joukkue-näkymään, pelaajasivulle ja otteluun: yli- ja alivoima ajassa, jäähyt tyypeittäin ja tilanteittain, pelitilanteet ja yhdistelmät. Koskee tätä laitetta.")}</p></div>`;
+  return `${tpDataCard()}${adv}<div class="card"><h2>${T("Säkerhetskopia","Varmuuskopio")}</h2>
     <p style="margin:0 0 4px">${T("Senast sparad","Viimeksi tallennettu")}: <b>${esc(when)}</b>${unsaved()?` · <span class="warn" style="font-size:inherit">${D.changes} ${T("osparade ändringar","tallentamatonta muutosta")}</span>`:""}</p>
     <p class="note" style="margin:0 0 10px">${T("Det som hämtas från tulospalvelu kan alltid hämtas igen. Filen behövs för det ni lagt in själva.","Tulospalvelusta haetut tiedot voi aina hakea uudelleen. Tiedostoa tarvitaan itse kirjaamiinne tietoihin.")}</p>
     ${storageOK?"":`<p class="warn">${T("Den här webbläsaren kan inte spara data mellan besök. Spara en fil efter varje matchdag.","Tämä selain ei voi tallentaa tietoja käyntien välillä. Tallenna tiedosto jokaisen pelipäivän jälkeen.")}</p>`}

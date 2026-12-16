@@ -66,6 +66,7 @@ function viewPlayer(p){
     if(skG.length)cards.push(table(T("Matcher som utespelare","Ottelut kenttäpelaajana"),skG,skRow,thSk));
     if(gkG.length)cards.push(table(T("Matcher som målvakt","Ottelut maalivahtina"),gkG,gkRow,thGk));
   }else cards.push(gkR&&!sk?table(T("Match för match","Ottelu ottelulta"),games,x=>x.gkr?gkRow(x):skRow(x),thGk):table(T("Match för match","Ottelu ottelulta"),games,skRow,thSk));
+  if(games.length){const ac=advPlayerCards(p,fMatches());if(S.adv)cards.push(...ac);else if(ac.length)cards.push(advLink())}
   if(!S.shot)cards.push(scoutSection(p));
   const body=`<div class="teamwrap">${hd}<div class="teambody">${cards.join("")}</div></div>`;
   if(S.shot)return body+shotHint();

@@ -7,6 +7,7 @@ document.addEventListener("click",ev=>{
   const s=cur(),e=S.ev,f=S.mform;
   switch(a){
     case"lang":LANG=d.v;LS.set("lang",LANG);render(true);break;
+    case"adv-on":S.adv=true;LS.set("adv",true);toast(T("Avancerad analys är påslagen. Stängs av under Inställningar.","Edistynyt analytiikka on käytössä. Voit poistaa sen Asetuksista."));render(true);break;
     case"up-all":S.allUp=!S.allUp;render(true);break;
     case"up-open":go(()=>{S.up=Number(d.i)});break;
     case"up-back":go(()=>{S.up=null});break;
@@ -171,6 +172,7 @@ document.addEventListener("change",async ev=>{
   else if(t.id==="steam"){S.sown=t.value==="own";S.steam=S.sown?"":t.value;LS.set("sown",S.sown);t.blur();render(true)}
   else if(t.id==="car-scope"){S.carScope=t.value;LS.set("carscope",S.carScope);t.blur();render(true)}
   else if(t.id==="clip-per"){S.clipPer=t.value;LS.set("clipper",S.clipPer);t.blur();render(true)}
+  else if(t.id==="adv-toggle"){S.adv=t.checked;LS.set("adv",S.adv);render(true)}
   else if(t.id==="pm-toggle"){cur().pm=t.checked;toast(t.checked?T("+/- är påslaget.","+/- on käytössä."):T("+/- är avstängt. Inmatad data sparas ändå.","+/- ei ole käytössä. Kirjatut tiedot säilyvät."));changed(false)}
   else if(t.id==="mf-type"&&S.mform){S.mform.type=t.value;t.blur()}
   else if(t.id==="mflt-p"){S.mflt={...(S.mflt||{}),p:t.value};t.blur();render(true)}

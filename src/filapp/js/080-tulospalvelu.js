@@ -166,7 +166,7 @@ function tpImportGame(s,g,rep,sum,added){
       }
     }else if(l.Type==="Penalty"&&l.TeamId===tid){
       const pid=byLog(l.Jersey,l.Name),min=Number(l.PenaltyMinutesNumber)||0;
-      if(pid&&min>0)s.pens.push({id:uid(),mid:m.id,pid,min,ts});else if(min>0)teamPen++;
+      if(pid&&min>0)s.pens.push({id:uid(),mid:m.id,pid,min,ts,c:penCat({en:l.PenaltyReasonsEN,fi:l.PenaltyReasonsFI})});else if(min>0)teamPen++;
     }
   });
   const oppId=home?g.AwayTeam:g.HomeTeam;
@@ -206,7 +206,7 @@ function tpGkTeam(rep,logs,teamId,abbr,gfT,gaT,soWin,end){
   }
   return st;
 }
-const TP_SHEET_V=4; /* höj när tpSheet eller tpImportGame ändras, så att sparade protokoll hämtas om en gång (4: målvakter per match, m.gkd) */
+const TP_SHEET_V=5; /* höj när tpSheet eller tpImportGame ändras, så att sparade protokoll hämtas om en gång (4: målvakter per match, m.gkd; 5: powerplay-tid ps.ppm, utvisningstyp c) */
 /* Hela matchprotokollet i kompakt form för matchvyn (båda lagen). Sparas lokalt, inte i CSV.
    Protokollet saknar ibland namnet (bara tröjnummer), då hämtas det från matchens laguppställning. */
 function tpSheet(g,rep,logs,tid,gkO,gkX,sum){
@@ -229,7 +229,7 @@ function tpSheet(g,rep,logs,tid,gkO,gkX,sum){
   });
   const gk=(mp,sd)=>[...mp].map(([nr,x])=>({s:sd,nr,n:x.n||nm(sd,nr,""),sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}));
   return {v:TP_SHEET_V,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,home,time:String(gu.StartTime||g.GameTime||"").slice(0,5),rink:gu.Arena||g.RinkName||"",spec:Number(gu.Spectators||g.Spectator)||0,ft:Number(gu.FinishedType||g.FinishedType)||0,
-    ps:{n:Number(ps.PlayedPeriods)||0,g:col(ps.PeriodGoals,"Goals"),sv:col(ps.PeriodSaves,"Saves"),pim:col(ps.PeriodPenMins,"PenMins"),pp:col(ps.PeriodPPGoals,"PPGoals")},
+    ps:{n:Number(ps.PlayedPeriods)||0,g:col(ps.PeriodGoals,"Goals"),sv:col(ps.PeriodSaves,"Saves"),pim:col(ps.PeriodPenMins,"PenMins"),pp:col(ps.PeriodPPGoals,"PPGoals"),ppm:col(ps.PeriodPPMins,"PPMins")},
     refs:(rep.Referees||[]).map(r=>[r.RefereeRole||"",tpLogName(r.RefereeName||"")]),ev,
     gk:[...gk(home?gkO:gkX,"h"),...gk(home?gkX:gkO,"a")]};
 }
