@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- penCat,ppSecs,advTeam,advPlayerCards,
+ penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -1194,4 +1194,54 @@ test("avancerad analys: av som standard, länken slår på, korten syns i Laget,
   A.S.adv = false;
   assert.ok(!A.viewMatch(m).includes("Tid i powerplay"), "matchvyn utan avancerad analys");
   assert.ok(A.viewPlayer(p).includes('data-a="adv-on"'));
+});
+
+function stateData() {
+  const d = baseData();
+  d.games.splice(2, 0, game(1004, "24.10.2026", { HomeGoals: 3, AwayGoals: 2 }));
+  d.reports[1004] = [goal("Goal_7", OPP, 1, 100, 0, 1, 9), goal("Goal_8", OPP, 1, 200, 0, 2, 9),
+    goal("Goal_9", TID, 1, 300, 1, 2, 5, { FirstAssistJersey: 11 }), goal("Goal_10", TID, 1, 350, 2, 2, 5, { FirstAssistJersey: 11 }),
+    goal("Goal_11", TID, 3, 2000, 3, 2, 11, { FirstAssistJersey: 5, SecondAssistJersey: 7 })];
+  d.rosters[1004] = ROSTER;
+  return d;
+}
+test("avancerad analys: matchsituationer (första målet, efter två perioder, läge, svar, vändning)", async () => {
+  const A = makeApp(stateData());
+  await A.tpSync(false);
+  const G = A.gameStates(A.fMatches());
+  assert.equal(G.gp, 3);
+  assert.deepEqual(plain(G.first.us), { w: 1, t: 1, l: 0 });
+  assert.deepEqual(plain(G.first.them), { w: 1, t: 0, l: 0 }, "vändningen mot 0–2");
+  assert.deepEqual(plain(G.after2.tie), { w: 2, t: 0, l: 0 }, "1001 (1–1) och 1004 (2–2)");
+  assert.deepEqual(plain(G.after2.lead), { w: 0, t: 1, l: 0 }, "1002 ledde 1–0, slutade 1–1");
+  assert.deepEqual([...G.goals.tie], [4, 1], "missat straffslag räknas inte");
+  assert.deepEqual([...G.goals.lead], [0, 2]);
+  assert.deepEqual([...G.goals.trail], [2, 1], "1–2 och 2–2 i underläge, deras 0–2");
+  assert.equal(G.resp.gf, 1, "1–2 kom 100 s efter 0–2");
+  assert.equal(G.resp.ga, 0);
+  assert.deepEqual(plain(G.back), { w: 1, t: 0, l: 0 });
+  assert.deepEqual(plain(G.blown), { w: 0, t: 0, l: 0 });
+  assert.deepEqual([...G.last2], [0, 1], "1–1 i 1002 kom 43:20 (15-minutersperioder)");
+});
+test("avancerad analys: poängkombinationer och par på isen (bara med 60 % ifyllt)", async () => {
+  const A = makeApp(stateData());
+  await A.tpSync(false);
+  const s = A.cur(), id = nr => byNr(A, nr)[0].id;
+  const top = A.pointPairs(A.fMatches())[0];
+  assert.deepEqual([...top.ids].sort(), [id(5), id(11)].sort()); assert.equal(top.n, 4);
+  s.pm = true;
+  assert.equal(A.icePairs(A.fMatches()).tot, 10);
+  let html = A.pairsCards(A.fMatches()).join("");
+  assert.ok(html.includes("Vanligaste kombinationerna"));
+  assert.ok(html.includes("minst 60 %") && html.includes("nu 0 %"), "förklaring i stället för siffror");
+  s.goals.forEach(g => { g.ice = [id(5), id(11)]; });
+  s.ga.forEach(g => { g.ice = [id(5), id(7)]; });
+  const I = A.icePairs(A.fMatches());
+  assert.equal(I.cover, 1);
+  const p511 = I.list.find(x => x.ids.includes(id(5)) && x.ids.includes(id(11))), p57 = I.list.find(x => x.ids.includes(id(5)) && x.ids.includes(id(7)));
+  assert.equal(p511.f, 6); assert.equal(p511.a, 0); assert.equal(p57.f, 0); assert.equal(p57.a, 4);
+  html = A.pairsCards(A.fMatches()).join("");
+  assert.ok(html.includes("Par på isen") && html.includes("+6") && html.includes("-4"));
+  A.S.adv = true;
+  assert.ok(A.viewPlayer(byNr(A, 11)[0]).includes("Gör poäng tillsammans med"));
 });

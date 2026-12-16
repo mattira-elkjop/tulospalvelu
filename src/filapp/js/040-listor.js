@@ -175,7 +175,7 @@ function viewTeam(){
     ${[...vs.values()].sort((x,y)=>y.gp-x.gp||(y.w-y.l)-(x.w-x.l)||x.n.localeCompare(y.n)).map(x=>`<tr><td>${logo(x.n,"s")}${esc(x.n)}</td><td>${x.gp}</td><td>${x.w}</td><td>${x.t}</td><td>${x.l}</td><td>${x.gf}–${x.ga}</td></tr>`).join("")}</tbody></table></div>`);
   if(R.best&&R.gp>1)cards.push(`<div class="card"><table class="pt"><tbody><tr><td>${T("Största vinst","Suurin voitto")}</td><td style="text-align:right">${R.best.d>0?`<b>${R.best.f}–${R.best.a}</b> ${T("mot","vastaan")} ${opp(R.best.m)}`:"–"}</td></tr><tr><td>${T("Största förlust","Suurin tappio")}</td><td style="text-align:right">${R.worst.d<0?`<b>${R.worst.f}–${R.worst.a}</b> ${T("mot","vastaan")} ${opp(R.worst.m)}`:"–"}</td></tr></tbody></table></div>`);
   const hd=head(`${esc(s.lag)} · ${T("Laget","Joukkue")}`,esc([s.serie,s.sasong].filter(Boolean).join(" · ")),filterLabel(),{logo:ownName(s)});
-  if(R.gp)S.adv?cards.push(...advTeamCards(fMatches())):cards.push(advLink());
+  if(R.gp)S.adv?cards.push(...advTeamCards(fMatches()),gameStateCard(fMatches()),...pairsCards(fMatches())):cards.push(advLink());
   const body=`<div class="teamwrap">${hd}<div class="teambody">${cards.join("")||`<div class="card empty">${T("Inga spelade matcher i filtret.","Ei pelattuja otteluita suodattimessa.")}</div>`}</div></div>`;
   if(S.shot)return body+shotHint();
   return viewSwitch()+filterCtrls()+body;

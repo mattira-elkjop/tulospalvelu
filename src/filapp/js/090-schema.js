@@ -123,7 +123,7 @@ function prepInsights(opp,R,A){
 function prepCards(g){
   const s=cur(),us=ownName(s),opp=g.opp||(g.home?g.a:g.h);
   const R=teamStats(meetings(opp).ms),A=teamStats(s.matches.filter(m=>mtype(m)==="serie"));
-  const ins=prepInsights(opp,R,A);
+  const ins=prepInsights(opp,R,A).concat(S.adv?advPrepInsights(opp,meetings(opp).ms):[]);
   let html=`<div class="card"><h2>${T("Inför matchen","Ennen ottelua")}</h2><ul class="ins">${ins.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></div>`;
   if(R.gp){
     const rows=[[T("Mål per match","Maaleja / ottelu"),r1(R.gf/R.gp),r1(R.ga/R.gp),{f:dec1}]];
