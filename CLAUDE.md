@@ -17,10 +17,16 @@ Intern poängliga för juniorhockeylag. Statistiken hämtas från tulospalvelu.l
 ```
 index.html                        kopia av appen för GitHub Pages (byggs av build.py)
 version.json                      appens version (byggs av build.py, används för automatisk uppdatering)
-src/filapp/app.js                 all logik (redigera här)
-src/filapp/Lagets_poangliga.html  HTML + CSS, app.js klistras in av build.py
+src/filapp/js/*.js                all logik (redigera här), slås ihop i namnordning av build.py:
+                                    010-grund (språk, lagring, data), 020-ikoner (ikoner, loggor),
+                                    030-statistik, 040-listor (vyer, serien, lagsida), 050-spelare,
+                                    060-matchvy, 070-csv, 080-tulospalvelu (+ Leijonat TV), 090-schema
+                                    (schema, jämförelser, matchförberedelse), 100-handelser, 110-dela
+                                    (PWA, dela som bild, uppdatering), 120-scouting, 900-klick (sist: start)
+scripts/app-source.js             slår ihop js-filerna för testerna och live-check
+src/filapp/Lagets_poangliga.html  HTML + CSS, koden klistras in av build.py
 src/filapp/build.py               python src/filapp/build.py
-test/app.test.js                  appens tester (app.js i en sandlåda mot fejkad tulospalvelu)
+test/app.test.js                  appens tester (appens kod i en sandlåda mot fejkad tulospalvelu)
 test/worker.test.mjs              Workerns tester (fejkad KV och tulospalvelu)
 test/register.test.mjs            karriärregistret och det nattliga jobbet (D1 ersatt av node:sqlite)
 scripts/live-check.js             daglig kontroll mot riktiga tulospalvelu (GitHub Actions)
@@ -35,7 +41,7 @@ proxy/worker.js                   Cloudflare Worker-proxy (driftsatt, se nedan)
 proxy/server.js                   lokal server + proxy: node proxy/server.js → http://localhost:8787
 ```
 
-Arbetsflöde: ändra `app.js` (och CSS i HTML-filen) → `python src/filapp/build.py` → `node --test test/*.test.js test/*.test.mjs` → commit → push. GitHub Pages uppdateras inom någon minut.
+Arbetsflöde: ändra `src/filapp/js/*.js` (och CSS i HTML-filen) → `python src/filapp/build.py` → `node --test test/*.test.js test/*.test.mjs` → commit → push. GitHub Pages uppdateras inom någon minut.
 
 ## Appen
 
@@ -249,4 +255,3 @@ Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. U1
 
 - Dela listor och matchrapporter som bild direkt till WhatsApp.
 - Delad lagdata mellan flera ledare (Worker + KV + lagkod), men namnen hamnar då på en server.
-- Dela upp app.js i moduler som byggs ihop till en fil.

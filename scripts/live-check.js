@@ -1,11 +1,11 @@
 // Daglig kontroll mot riktiga tulospalvelu.leijonat.fi (körs av GitHub Actions).
-// Kör appens egen kod (src/filapp/app.js) och kontrollerar att anropen fortfarande ger den data
+// Kör appens egen kod (src/filapp/js/*.js) och kontrollerar att anropen fortfarande ger den data
 // appen behöver. Går som standard via samma Worker som appen (TP_DEFAULT_PROXY), eftersom
 // tulospalvelu svarar 403 på direkta anrop från GitHubs servrar i USA.
 // LIVE_DIRECT=1 går direkt till tulospalvelu (fungerar från Finland).
 // Skriver bara ut antal, aldrig spelarnamn. Kör lokalt: node scripts/live-check.js
 const fs = require("fs"), path = require("path"), vm = require("vm");
-const SRC = fs.readFileSync(path.join(__dirname, "..", "src", "filapp", "app.js"), "utf8");
+const SRC = require("./app-source.js")();
 
 function makeApp() {
   const store = new Map(process.env.LIVE_DIRECT ? [["lp_proxy", JSON.stringify("https://tulospalvelu.leijonat.fi/")]] : []);

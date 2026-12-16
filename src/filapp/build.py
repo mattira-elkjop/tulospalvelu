@@ -1,4 +1,5 @@
-"""Klistrar in app.js i Lagets_poangliga.html (mellan <script> och </script>)
+"""Slår ihop src/filapp/js/*.js (i namnordning) och klistrar in resultatet i Lagets_poangliga.html
+(mellan <script> och </script>)
 och kopierar resultatet till index.html i reporoten (för GitHub Pages).
 
 Kör: python src/filapp/build.py
@@ -10,7 +11,9 @@ import re
 
 here = Path(__file__).resolve().parent
 html_path = here / "Lagets_poangliga.html"
-js = (here / "app.js").read_text(encoding="utf-8").strip()
+# Filerna slås ihop i namnordning utan skiljetecken (samma som scripts/app-source.js för testerna).
+# Alla delar delar samma globala omfång, så funktioner kan anropas mellan filerna.
+js = "".join(f.read_text(encoding="utf-8") for f in sorted((here / "js").glob("*.js"))).strip()
 html = html_path.read_text(encoding="utf-8")
 
 # Version = hash av appens kod och mallen (utan det inklistrade skriptet). Appen jämför sin version med

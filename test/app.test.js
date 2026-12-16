@@ -1,5 +1,5 @@
 // Tester för appens logik. Kör: node --test test/
-// Appens kod (src/filapp/app.js) körs i en sandlåda med en minimal DOM och en fejkad tulospalvelu.
+// Appens kod (src/filapp/js/*.js, ihopslagen) körs i en sandlåda med en minimal DOM och en fejkad tulospalvelu.
 // All testdata är påhittad. Lägg aldrig in riktiga spelarnamn här.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-const SRC = fs.readFileSync(path.join(__dirname, "..", "src", "filapp", "app.js"), "utf8");
+const SRC = require("../scripts/app-source.js")();
 const EXPOSE = `
 ;globalThis.API={S,cur,sync,tpSync,resolveConflict,computeStats,leaderboard,score,toCSV,parseImport,
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
@@ -1045,7 +1045,7 @@ test("byggd app har samma version som version.json (automatisk uppdatering)", ()
   const v = JSON.parse(fs.readFileSync(path.join(root, "version.json"), "utf8")).v;
   assert.match(v, /^[0-9a-f]{12}$/);
   assert.ok(fs.readFileSync(path.join(root, "index.html"), "utf8").includes(`const APP_V="${v}"`), "index.html och version.json kommer från samma bygge");
-  assert.ok(SRC.includes('const APP_V="__BUILD__"'), "app.js har platshållaren, build.py fyller i versionen");
+  assert.ok(SRC.includes('const APP_V="__BUILD__"'), "appens kod har platshållaren, build.py fyller i versionen");
   const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
   assert.match(sw, /version\\.json/, "service workern sparar aldrig version.json");
 });

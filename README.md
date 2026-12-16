@@ -15,7 +15,7 @@ Intern poängliga för juniorhockeylag, på svenska och finska. Appen hämtar ma
 
 ```
 node proxy/server.js          # appen på http://localhost:8787
-python src/filapp/build.py    # bygger HTML-filen och index.html från src/filapp/app.js
+python src/filapp/build.py    # bygger HTML-filen och index.html från src/filapp/js/*.js
 node --test test/*.test.js test/*.test.mjs             # tester
 ```
 

@@ -1,6 +1,6 @@
 // Spelarrader per match ur tulospalvelus matchprotokoll (gamereport/getgamereportdata) och
 // laguppställning (game/helpers/getsummary), för serier som inte publicerar spelarstatistik (U13).
-// Samma regler som appens tpImportGame/tpGkTeam (src/filapp/app.js):
+// Samma regler som appens tpImportGame/tpGkTeam (src/filapp/js/080-tulospalvelu.js):
 // - spelad match = i laguppställningen (PersonID = PlayerID), målvakt i matchen = RoleAbbrv "MV"
 // - mål räknas bara om lagets ställning ökar (missade straffslag loggas som mål), avgörande
 //   straffslag (GoalType "VL" eller period 5) räknas inte som mål eller assist
