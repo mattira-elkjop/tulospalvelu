@@ -66,3 +66,13 @@ test("worker: målvaktslistan filtreras på spelar-ID i LinkID (målvaktslistan 
   assert.deepEqual((await r.json()).Players.map(p => p.GoalieSaves), [30]);
   assert.ok(!upstream[0].includes("pid="), "pid skickas inte vidare");
 });
+
+import { createRequire } from "node:module";
+test("worker: /version ger versionen som build.py skrivit in, och den stämmer med filen", async () => {
+  const { workerVersion, stamped } = createRequire(import.meta.url)("../scripts/worker-version.js");
+  assert.match(stamped(), /^[0-9a-f]{12}$/, "kör python src/filapp/build.py");
+  assert.equal(stamped(), workerVersion(), "proxy/worker.js har ändrats efter bygget: kör python src/filapp/build.py");
+  const r = await worker.fetch(new Request("https://proxy.test/version"), {}, { waitUntil: () => {} });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { v: stamped() });
+});

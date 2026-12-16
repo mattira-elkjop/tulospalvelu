@@ -30,3 +30,11 @@ html_path.write_text(new, encoding="utf-8", newline="\n")
 (here.parent.parent / "index.html").write_text(new, encoding="utf-8", newline="\n")
 (here.parent.parent / "version.json").write_text(json.dumps({"v": version}) + "\n", encoding="utf-8", newline="\n")
 print("Byggt:", html_path.name, "+ index.html + version.json", version)
+
+# Workerns version: hash av proxy/worker.js med tomt WORKER_V (samma uträkning som scripts/worker-version.js).
+worker_path = here.parent.parent / "proxy" / "worker.js"
+wsrc = worker_path.read_text(encoding="utf-8")
+norm = re.sub(r'const WORKER_V = "[^"]*";', 'const WORKER_V = "";', wsrc, count=1)
+wv = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]
+worker_path.write_text(norm.replace('const WORKER_V = "";', f'const WORKER_V = "{wv}";', 1), encoding="utf-8", newline="\n")
+print("Workern:", wv)

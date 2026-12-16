@@ -16,6 +16,7 @@
 // en timme för den pågående. pid skickas inte vidare till tulospalvelu.
 //
 // Karriärregistret (valfritt, D1-databas kopplad som DB, se längst ner):
+//   GET  /version          Workerns version (live-check jämför med repot)
 //   GET  /career?pid=      spelarens alla rader, svarar på under en sekund
 //   GET  /crawl-state?season=  för det nattliga jobbet
 //   GET  /breakouts?season=    genombrott (spelar-ID och siffror, inga namn)
@@ -23,6 +24,10 @@
 //   GET  /norms, /pline-totals  bara för det nattliga jobbet (kräver INGEST_KEY)
 
 const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
+// Workerns version = hash av den här filen (med tomt värde här), skrivs av python src/filapp/build.py.
+// GET /version svarar med den, och live-check jämför med repot: så syns det om Cloudflare kör en äldre
+// kod (Workers Builds har misslyckats några gånger utan att något märktes).
+const WORKER_V = "791298b28a3f";
 
 // Bara de här interna JSON-endpointsen släpps igenom.
 const ALLOWED = new Set([
@@ -60,6 +65,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/+/, "").replace(/^api\//, "");
+    if (path === "version") return json(JSON.stringify({ v: WORKER_V }), 200, { "cache-control": "no-store" });
     if (path === "ingest" && request.method === "POST") return ingest(env, request, json);
     if (path === "career" && request.method === "GET") return career(env, url, json);
     if (path === "crawl-state" && request.method === "GET") return crawlState(env, url, json);

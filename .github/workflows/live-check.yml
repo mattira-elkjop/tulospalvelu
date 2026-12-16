@@ -1,7 +1,9 @@
 name: Kontroll mot tulospalvelu
 
 # Körs varje måndag morgon och kontrollerar att tulospalvelus anrop fortfarande ger den data appen
-# behöver. Misslyckas den skickar GitHub ett mejl. Kan också startas för hand under Actions.
+# behöver, och att Workern i Cloudflare kör samma kod som repot. Körs också när Workern ändras (då
+# väntar den några minuter på att Cloudflare ska driftsätta den). Misslyckas den skickar GitHub ett
+# mejl. Kan också startas för hand under Actions.
 on:
   schedule:
     - cron: "15 4 * * 1"
@@ -10,6 +12,8 @@ on:
     paths:
       - scripts/live-check.js
       - .github/workflows/live-check.yml
+      - proxy/worker.js
+      - wrangler.toml
 
 jobs:
   live-check:
