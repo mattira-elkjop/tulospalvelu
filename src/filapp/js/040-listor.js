@@ -90,7 +90,7 @@ function filterCtrls(o){
   o=o||{};const s=cur(),types=typesIn(s),out=[];
   out.push(plSel("f-per",T("Period","Jakso"),[["all",T("Hela säsongen","Koko kausi")],["5",T("Senaste 5 matcherna","Viimeiset 5 ottelua")],["10",T("Senaste 10 matcherna","Viimeiset 10 ottelua")]],S.fper));
   if(types.length>1)out.push(plSel("f-type",T("Matchtyp","Ottelutyyppi"),[["all",T("Alla matcher","Kaikki ottelut")],...["serie","tr","cup"].filter(t=>types.includes(t)).map(t=>[t,MT()[t][1]])],ftype()));
-  if(o.sit&&hasSit(s))out.push(plSel("f-sit",T("Läge","Tilanne"),[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]],fsit()));
+  if(o.sit&&hasSit(s))out.push(plSel("f-sit",T("Läge","Erikoistilanteet"),[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]],fsit()));
   if(o.sit&&hasFD())out.push(posSel(fpos()));
   if(o.top)out.push(topSel());
   return `<div class="ctrls">${out.join("")}</div>`;

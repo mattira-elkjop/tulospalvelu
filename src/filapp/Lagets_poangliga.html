@@ -783,7 +783,7 @@ function filterCtrls(o){
   o=o||{};const s=cur(),types=typesIn(s),out=[];
   out.push(plSel("f-per",T("Period","Jakso"),[["all",T("Hela säsongen","Koko kausi")],["5",T("Senaste 5 matcherna","Viimeiset 5 ottelua")],["10",T("Senaste 10 matcherna","Viimeiset 10 ottelua")]],S.fper));
   if(types.length>1)out.push(plSel("f-type",T("Matchtyp","Ottelutyyppi"),[["all",T("Alla matcher","Kaikki ottelut")],...["serie","tr","cup"].filter(t=>types.includes(t)).map(t=>[t,MT()[t][1]])],ftype()));
-  if(o.sit&&hasSit(s))out.push(plSel("f-sit",T("Läge","Tilanne"),[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]],fsit()));
+  if(o.sit&&hasSit(s))out.push(plSel("f-sit",T("Läge","Erikoistilanteet"),[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]],fsit()));
   if(o.sit&&hasFD())out.push(posSel(fpos()));
   if(o.top)out.push(topSel());
   return `<div class="ctrls">${out.join("")}</div>`;
@@ -1253,7 +1253,7 @@ function editor(m){
     const names=[T("Målskytt","Maalintekijä"),T("Assist 1","Syöttö 1"),T("Assist 2","Syöttö 2")];
     const slots=names.map((n,i)=>{const id=e.pick[i];return `<div class="slot ${e.slot===i?"active":""}" data-a="slot" data-i="${i}"><div><small>${n}${i?" ("+T("valfri","valinnainen")+")":""}</small><b>${id?esc(plabel(id)):T("Tryck på ett nummer nedan","Napauta numeroa alla")}</b></div>${id?`<button class="x" data-a="clear" data-i="${i}" aria-label="${T("Rensa","Tyhjennä")} ${n}">×</button>`:""}</div>`}).join("");
     inner=`<div class="slots">${slots}</div><div class="grid">${part.map(p=>chip(p,{sel:e.pick.includes(p.id),act:"ev-pick"})).join("")}</div>
-      <h3 class="sec">${T("Läge","Tilanne")}</h3><div class="rowbtns">${[["",T("Jämnt","Tasakentin")],["pp",T("Powerplay","Ylivoima")],["sh",T("Boxplay","Alivoima")]].map(([v,t])=>`<button class="btn small ${(e.sit||"")===v?"primary":""}" data-a="ev-sit" data-v="${v}" aria-pressed="${(e.sit||"")===v}">${t}</button>`).join("")}</div>${s.pm?iceBlock(m,part,"+",e.pick.filter(Boolean)):""}`;
+      <h3 class="sec">${T("Läge","Erikoistilanne")}</h3><div class="rowbtns">${[["",T("Jämnt","Tasakentin")],["pp",T("Powerplay","Ylivoima")],["sh",T("Boxplay","Alivoima")]].map(([v,t])=>`<button class="btn small ${(e.sit||"")===v?"primary":""}" data-a="ev-sit" data-v="${v}" aria-pressed="${(e.sit||"")===v}">${t}</button>`).join("")}</div>${s.pm?iceBlock(m,part,"+",e.pick.filter(Boolean)):""}`;
     ok=!!e.pick[0];title=T("Mål","Maali");
   }else if(e.t==="ga"){
     inner=s.pm?iceBlock(m,part,"−",[]):`<p class="note" style="margin:0">${T("Räknas in i matchresultatet. Slå på +/- under Matcher om ni vill registrera vilka som var på isen.","Lasketaan ottelun tulokseen. Ota +/- käyttöön kohdassa Ottelut, jos haluatte kirjata ketkä olivat jäällä.")}</p>`;
@@ -2421,7 +2421,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="c8a8b3630b8b";
+const APP_V="3ef73755a074";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
@@ -2972,7 +2972,7 @@ function advTeamCards(ms){
       <p class="note">${T(`Antal utvisningar på 2–5 minuter per typ (de som ger motståndaren powerplay), ${P.gp} matcher.`,`2–5 minuutin jäähyjen määrä tyypeittäin (ne, joista vastustaja saa ylivoiman), ${P.gp} ottelua.`)}</p></div>`);
     cards.push(`<div class="card"><h2>${T("När utvisningarna kommer","Milloin jäähyt tulevat")}${advTag("penw")}</h2><table class="pt"><thead><tr><th>${infoLbl("penw","per",T("Per period","Erittäin"))}</th><th>${own}</th><th>${opp}</th></tr></thead><tbody>
       ${pers}${row(T("Sista 2 min av en period","Erän 2 viimeistä minuuttia"),P.last2,"penw","last2")}
-      <tr class="ps"><td colspan="3">${infoLbl("penw","state",T("Det utvisade lagets ställning","Jäähyn saaneen joukkueen tilanne"))}</td></tr>${row(T("I ledning","Johdossa"),P.state.lead)}${row(T("Oavgjort","Tasan"),P.state.tie)}${row(T("I underläge","Tappiolla"),P.state.trail)}</tbody></table>
+      <tr class="ps"><td colspan="3">${infoLbl("penw","state",T("Ställningen hos det utvisade laget vid tiden för utvisningen","Jäähyn saaneen joukkueen tilanne jäähyn hetkellä"))}</td></tr>${row(T("I ledning","Johdossa"),P.state.lead)}${row(T("Oavgjort","Tasan"),P.state.tie)}${row(T("I underläge","Tappiolla"),P.state.trail)}</tbody></table>
       <p class="note">${T(`Antal utvisningar på 2–5 minuter, ${P.gp} matcher.`,`2–5 minuutin jäähyjen määrä, ${P.gp} ottelua.`)}</p></div>`);
   }
   return cards;
@@ -3042,7 +3042,7 @@ function gameStateCard(ms){
     <tr class="ps"><td colspan="4">${infoLbl("gs","first",T("Första målet","Avausmaali"))}</td></tr>${row(T("Vi gör första målet","Teemme avausmaalin"),R.first.us)}${row(T("Motståndaren gör det","Vastustaja tekee sen"),R.first.them)}
     <tr class="ps"><td colspan="4">${infoLbl("gs","after2",T("Efter två perioder","Kahden erän jälkeen"))}</td></tr>${row(T("I ledning","Johdossa"),R.after2.lead)}${row(T("Oavgjort","Tasan"),R.after2.tie)}${row(T("I underläge","Tappiolla"),R.after2.trail)}
     <tr class="ps"><td colspan="4">${infoLbl("gs","two",T("Någon gång under matchen","Jossain vaiheessa ottelua"))}</td></tr>${row(T("Lett med 2 mål eller mer","Johdettu 2 maalilla tai enemmän"),R.blown)}${row(T("Legat under med 2 mål eller mer","Oltu 2 maalia tai enemmän tappiolla"),R.back)}</tbody></table>
-    <table class="pt" style="margin-top:10px"><thead><tr><th>${infoLbl("gs","goals",T("Mål efter ställning","Maalit tilanteen mukaan"))}</th><th>${own}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
+    <table class="pt" style="margin-top:10px"><thead><tr><th>${infoLbl("gs","goals",T("Mål enligt ställning","Maalit tilanteen mukaan"))}</th><th>${own}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
     ${g2(T("I ledning","Johdossa"),R.goals.lead)}${g2(T("Oavgjort","Tasan"),R.goals.tie)}${g2(T("I underläge","Tappiolla"),R.goals.trail)}${g2(T("Sista 2 min av en period","Erän 2 viimeistä minuuttia"),R.last2,"last2")}
     ${g2(T("Svarsmål inom 2 min","Vastausmaali 2 min sisällä"),[R.resp.gf,R.resp.ga],"resp")}</tbody></table>
     <p class="note">${T(`${R.gp} matcher. M = matcher, V–O–F = vinster, oavgjorda och förluster. Ställningen vid ett mål är ställningen strax före målet, sett från vårt lag.`,`${R.gp} ottelua. O = ottelut, V–T–H = voitot, tasapelit ja tappiot. Tilanne maalin kohdalla on tilanne juuri ennen maalia oman joukkueen näkökulmasta.`)}</p></div>`;
@@ -3302,15 +3302,15 @@ const INFO={
         src:INFO_SRC.proto(),how:T("Räknas för sig och ingår inte i typerna ovan. De kommer ofta tillsammans med en vanlig utvisning.","Lasketaan erikseen eivätkä ne sisälly yllä oleviin tyyppeihin. Ne tulevat usein tavallisen jäähyn lisäksi.")},
     ]}),
   penw:()=>({src:INFO_SRC.proto(),t:T("När utvisningarna kommer","Milloin jäähyt tulevat"),
-    intro:T("I vilka lägen laget och motståndarna drar på sig utvisningar. Siffrorna är antal utvisningar på 2–5 minuter.","Missä tilanteissa joukkue ja vastustajat ottavat jäähyjä. Luvut ovat 2–5 minuutin jäähyjen määriä."),
+    intro:T("När under matchen och vid vilken ställning laget och motståndarna drar på sig utvisningar. Siffrorna är antal utvisningar på 2–5 minuter.","Missä vaiheessa ottelua ja millä tilanteella joukkue ja vastustajat ottavat jäähyjä. Luvut ovat 2–5 minuutin jäähyjen määriä."),
     items:[
       {m:"per",n:T("Per period","Erittäin"),what:T("Antal utvisningar i varje period och i förlängningen.","Jäähyjen määrä kussakin erässä ja jatkoajalla."),src:INFO_SRC.proto(),
         use:T("Många utvisningar i sista perioden kan tyda på trötthet.","Paljon jäähyjä viimeisessä erässä voi kertoa väsymyksestä.")},
       {m:"last2",n:T("Sista 2 min av en period","Erän 2 viimeistä minuuttia"),
         what:T("Utvisningar under de två sista minuterna av en period.","Jäähyt erän kahden viimeisen minuutin aikana."),
         src:INFO_SRC.proto(),how:T("Periodens längd tas ur matchen: 15 minuter i U13 och yngre, annars 20.","Erän pituus otetaan ottelusta: 15 minuuttia U13:ssa ja nuoremmilla, muuten 20.")},
-      {m:"state",n:T("Ställningen när utvisningen kom","Tilanne jäähyn tullessa"),
-        what:T("Om det utvisade laget låg i ledning, oavgjort eller i underläge när utvisningen kom. I lagets kolumn är det alltså vår ställning, i motståndarnas kolumn deras.","Oliko jäähyn saanut joukkue johdossa, tasan vai tappiolla jäähyn tullessa. Joukkueen sarakkeessa on siis oma tilanteemme, vastustajien sarakkeessa heidän."),
+      {m:"state",n:T("Ställningen hos det utvisade laget vid tiden för utvisningen","Jäähyn saaneen joukkueen tilanne jäähyn hetkellä"),
+        what:T("Om det utvisade laget låg i ledning, oavgjort eller i underläge vid tiden för utvisningen. I lagets kolumn är det alltså vår ställning, i motståndarnas kolumn deras.","Oliko jäähyn saanut joukkue johdossa, tasan vai tappiolla jäähyn tullessa. Joukkueen sarakkeessa on siis oma tilanteemme, vastustajien sarakkeessa heidän."),
         src:T("Tiden för utvisningen och målen i protokollen.","Jäähyn ja maalien ajat pöytäkirjoissa."),
         use:T("Många utvisningar i underläge kan tyda på frustration, många i ledning på att laget backar hem och försvarar sig för passivt.","Paljon jäähyjä tappiolla voi kertoa turhautumisesta, paljon johdossa siitä, että joukkue puolustaa liian passiivisesti.")},
     ]}),
@@ -3325,7 +3325,7 @@ const INFO={
       {m:"two",n:T("Lett eller legat under med 2 mål","Johdettu tai oltu tappiolla 2 maalilla"),
         what:T("Resultatet i matcher där laget någon gång lett med minst 2 mål, och där laget någon gång legat under med minst 2 mål.","Tulos otteluissa, joissa joukkue johti jossain vaiheessa vähintään 2 maalilla, ja otteluissa, joissa se oli jossain vaiheessa vähintään 2 maalia tappiolla."),src:INFO_SRC.proto(),
         use:T("Den första raden visar om laget släpper ledningar, den andra om laget ger upp eller kommer tillbaka.","Ensimmäinen rivi kertoo, menettääkö joukkue johtoja, toinen, luovuttaako joukkue vai nouseeko se.")},
-      {m:"goals",n:T("Mål efter ställning","Maalit tilanteen mukaan"),
+      {m:"goals",n:T("Mål enligt ställning","Maalit tilanteen mukaan"),
         what:T("Gjorda och insläppta mål beroende på ställningen strax före målet, sett från vårt lag: i ledning, oavgjort eller i underläge.","Tehdyt ja päästetyt maalit sen mukaan, mikä tilanne oli juuri ennen maalia omasta näkökulmasta: johdossa, tasan tai tappiolla."),src:INFO_SRC.proto(),
         use:T("Visar om laget slutar spela när det leder eller tar i först när det ligger under.","Kertoo, lopettaako joukkue pelaamisen johdossa tai yrittääkö se tosissaan vasta tappiolla.")},
       {m:"last2",n:T("Mål sista 2 min av en period","Maalit erän 2 viimeisellä minuutilla"),what:T("Mål under de två sista minuterna av en period (15 minuters perioder i U13 och yngre, annars 20).","Maalit erän kahden viimeisen minuutin aikana (U13:ssa ja nuoremmilla 15 minuutin erät, muuten 20)."),src:INFO_SRC.proto()},
