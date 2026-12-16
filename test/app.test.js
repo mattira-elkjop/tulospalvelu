@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
+ linkSave,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -1354,4 +1354,52 @@ test("jämnåriga och genombrott: bara med avancerad analys, namnen hämtas när
   A.S.lang = "fi"; A.setLang("fi"); A.S.adv = true;
   assert.match(A.viewPlayers(), /Läpimurrot/);
   assert.match(A.viewScout(x()), /Verrattuna ikätovereihin/);
+});
+
+test("byta lag: det gamla lagets spelare och matcher försvinner, egen data blir kvar som eget lag", async () => {
+  const OTHER = 300, OSQ = [P(31, "Testi", "UUSI", 3), P(32, "Testi", "TOINEN", 4)];
+  const mk = () => {
+    const d = baseData();
+    d.games = d.games.concat([game(2001, "12.10.2026", { HomeTeam: OTHER, HomeTeamAbbrv: "Ny", AwayTeam: 400, AwayTeamAbbrv: "X", HomeGoals: 1 })]);
+    d.reports[2001] = [goal("Goal_9", OTHER, 1, 100, 1, 0, 3)];
+    d.rosters[2001] = OSQ;
+    d.tp = { "helpers/getteamserieroster": q => ({ Players: q.teamid === String(OTHER) ? OSQ : ROSTER }) };
+    return d;
+  };
+  const sw = async A => {
+    A.S.link = { mode: "link", season: 2027, ssid: "1", serieId: 9, subName: "U13 Ny serie", tid: String(OTHER), teams: [{ TeamID: OTHER, TeamAbbrv: "Ny" }], levels: [], districts: [], subs: [] };
+    await A.linkSave();
+  };
+  // Utan egen data: laget töms och hämtas på nytt
+  let A = makeApp(mk());
+  await A.tpSync(false);
+  assert.ok(A.getPlayers().some(p => p.tpid === 1));
+  await sw(A);
+  assert.equal(A.D.seasons.length, 1);
+  const s = A.cur();
+  assert.deepEqual(plain(s.players.map(p => p.tpid).sort()), [31, 32], "bara det nya lagets spelare");
+  assert.deepEqual(plain(s.matches.map(m => m.gid)), [2001], "bara det nya lagets matcher");
+  assert.deepEqual(plain([s.lag, s.serie, s.tp.tid]), ["Ny", "U13 Ny serie", OTHER]);
+  assert.equal(A.computeStats().find(r => r.p.tpid === 31).g, 1, "statistiken räknas för det nya laget");
+  assert.equal(A.computeStats().length, 2);
+  // Med egen data (en egen träningsmatch): det gamla laget blir kvar orört, det nya läggs till
+  A = makeApp(mk());
+  await A.tpSync(false);
+  const old = A.cur();
+  old.matches.push({ id: "own1", date: "2026-10-20", opp: "Träning", type: "tr", players: [old.players[0].id], ts: 1 });
+  const nOld = old.matches.length, oldPlayers = old.players.length;
+  await sw(A);
+  assert.equal(A.D.seasons.length, 2);
+  assert.equal(A.D.seasons[0].matches.length, nOld, "det gamla laget är orört");
+  assert.equal(A.D.seasons[0].players.length, oldPlayers);
+  assert.equal(A.cur().id, A.D.seasons[1].id, "det nya laget är valt");
+  assert.deepEqual(plain(A.cur().players.map(p => p.tpid).sort()), [31, 32]);
+  // Samma lag, annan serie: spelarna och matcherna finns kvar
+  A = makeApp(mk());
+  await A.tpSync(false);
+  const n = A.getPlayers().length;
+  A.S.link = { mode: "link", season: 2027, ssid: "2", serieId: 9, subName: "Jatkosarja", tid: String(TID), teams: [{ TeamID: TID, TeamAbbrv: "Hem" }], levels: [], districts: [], subs: [] };
+  await A.linkSave();
+  assert.equal(A.getPlayers().length, n);
+  assert.equal(A.cur().serie, "Jatkosarja");
 });

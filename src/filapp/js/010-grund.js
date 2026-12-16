@@ -63,13 +63,12 @@ function changed(own){if(own!==false)D.changes=(D.changes||0)+1;persist();sync()
 /* Egen data = sådant som inte kan hämtas igen: egna matcher, spelare och händelser, och +/- som fyllts
    i för hand (mi, eller äldre data i serier där tulospalvelu inte har +/-). Inställningar (dölja spelare,
    +/- av/på, krockval, ta bort lag) räknas inte. Utan egen data visas inget om osparade ändringar. */
-function ownData(){
-  return D.seasons.some(s=>{
-    const lockedIds=new Set(s.matches.filter(locked).map(m=>m.id));
-    return s.players.some(p=>!p.tpid)||s.matches.some(m=>!m.gid||(!lockedIds.has(m.id)&&(m.players.length||Array.isArray(m.res))))
-      ||s.goals.concat(s.ga,s.pens).some(x=>!lockedIds.has(x.mid))||s.goals.concat(s.ga).some(x=>x.mi||(!s.pmOff&&x.ice&&x.ice.length));
-  });
+function seasonOwn(s){
+  const lockedIds=new Set(s.matches.filter(locked).map(m=>m.id));
+  return s.players.some(p=>!p.tpid)||s.matches.some(m=>!m.gid||(!lockedIds.has(m.id)&&(m.players.length||Array.isArray(m.res))))
+    ||s.goals.concat(s.ga,s.pens).some(x=>!lockedIds.has(x.mid))||s.goals.concat(s.ga).some(x=>x.mi||(!s.pmOff&&x.ice&&x.ice.length));
 }
+function ownData(){return D.seasons.some(seasonOwn)}
 const unsaved=()=>(D.changes||0)>0&&ownData();
 const pById=id=>players.find(p=>p.id===id);
 const pname=id=>{const p=pById(id);return p?p.name:T("Okänd spelare","Tuntematon pelaaja")};

@@ -196,6 +196,14 @@ async function lkLoad(step){
   if(S.link!==L)return;
   L.busy=false;render(true);
 }
+/* Vad som händer med det nuvarande laget när ett annat lag väljs */
+function linkNote(L){
+  const s=cur();
+  if(L.mode!=="link"||!L.tid||!s||!s.tp||String(s.tp.tid)===String(L.tid))return "";
+  return `<p class="note info1">${seasonOwn(s)
+    ?T(`${esc(s.lag)} har egna matcher eller ifyllda uppgifter och finns kvar som ett eget lag. Det nya laget läggs till bredvid.`,`Joukkueella ${esc(s.lag)} on omia otteluita tai täytettyjä tietoja, joten se säilyy omana joukkueenaan. Uusi joukkue lisätään sen rinnalle.`)
+    :T(`Ett annat lag: spelarna och matcherna för ${esc(s.lag)} ersätts av det nya lagets.`,`Eri joukkue: joukkueen ${esc(s.lag)} pelaajat ja ottelut korvataan uuden joukkueen tiedoilla.`)}</p>`;
+}
 function linkCard(){
   const L=S.link,sn=tpSeasonNow();
   const opt=(arr,v,l,sel,first)=>`<option value="">${first}</option>`+arr.map(x=>`<option value="${esc(x[v])}" ${String(x[v])===String(sel)?"selected":""}>${esc(x[l])}</option>`).join("");
@@ -209,7 +217,7 @@ function linkCard(){
       <label class="wide">${T("Serie","Sarja")}<select class="in" id="lk-sub" ${L.subs.length?"":"disabled"}>${opt(L.subs,"subSerieId","subSerieName",L.ssid,T("Välj serie","Valitse sarja"))}</select></label>
       <label class="wide">${T("Lag","Joukkue")}<select class="in" id="lk-team" ${L.teams.length?"":"disabled"}>${opt(L.teams,"TeamID","TeamAbbrv",L.tid,T("Välj lag","Valitse joukkue"))}</select></label>
     </div>
-    ${L.busy?`<p class="note">${T("Hämtar…","Haetaan…")}</p>`:""}${L.err?`<p class="warn">${esc(L.err)}</p>`:""}
+    ${linkNote(L)}${L.busy?`<p class="note">${T("Hämtar…","Haetaan…")}</p>`:""}${L.err?`<p class="warn">${esc(L.err)}</p>`:""}
     <p style="display:flex;gap:8px;margin:12px 0 0"><button class="btn primary" data-a="lk-save" ${L.tid&&!L.busy?"":"disabled"}>${L.mode==="new"?T("Skapa och hämta","Luo ja hae"):T("Koppla och hämta","Yhdistä ja hae")}</button><button class="btn" data-a="lk-cancel">${T("Avbryt","Peruuta")}</button></p></div>`;
 }
 async function linkSave(){
@@ -222,8 +230,22 @@ async function linkSave(){
     D.seasons.push(s);sid=s.id;LS.set("sid",sid);
   }else{
     s=cur();
-    if(s.tp&&s.tp.tid!==tp_.tid){s.matches.forEach(m=>{if(m.gid){m.xgid=m.gid;delete m.gid;delete m.nores}});s.tpSkip=[]}
-    if(!s.serie)s.serie=L.subName;
+    /* Ett annat lag (eller samma lag en annan säsong, nytt lag-ID): det gamla lagets spelare, matcher, tabell
+       och serielista hör inte till det nya laget. Utan egen data töms laget och hämtas på nytt. Med egen data
+       (egna matcher, spelare, händelser, ifyllt +/-) blir det gamla laget kvar orört som ett eget lag, och det
+       nya läggs till bredvid, så att inget som matats in för hand försvinner. Tidigare blev det gamla lagets
+       matcher egna matcher och spelarna låg kvar, så listorna blandade två lag. */
+    if(s.tp&&s.tp.tid!==tp_.tid){
+      const name=team.TeamAbbrv||T("Lag","Joukkue"),sasong=(tp_.season-1)+"–"+tp_.season;
+      if(seasonOwn(s)){
+        s=newSeason(name,L.subName,sasong,[]);D.seasons.push(s);sid=s.id;LS.set("sid",sid);
+        toast(T("Det tidigare laget finns kvar i listan över lag, eftersom det har egna matcher eller ifyllda uppgifter.","Aiempi joukkue on yhä joukkueluettelossa, koska siinä on omia otteluita tai täytettyjä tietoja."));
+      }else{
+        Object.assign(s,{lag:name,serie:L.subName,sasong,pm:false,players:[],matches:[],goals:[],ga:[],pens:[],tpSkip:[]});
+        ["tpNext","tpAt","tpNores","tpTable","tpSeries","tpAll","tpLevel"].forEach(k=>delete s[k]);
+      }
+      S.conflicts=S.conflicts.filter(c=>c.sid!==s.id);S.pid=null;S.fp=null;S.fpFrom=null;setMid(null);
+    }else if(!s.serie||(s.tp&&s.tp.ssid!==tp_.ssid))s.serie=L.subName;
   }
   s.tp=tp_;
   S.link=null;S.tab="matcher";LS.set("tab",S.tab);persist();sync();
