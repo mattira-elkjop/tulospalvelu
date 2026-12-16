@@ -12,6 +12,8 @@ const uniq=a=>[...new Set(a.filter(Boolean))];
 /* ---------- språk ---------- */
 let LANG=LS.get("lang",null)||((typeof navigator!=="undefined"&&/^fi/i.test(navigator.language||""))?"fi":"sv");
 const T=(sv,fi)=>LANG==="fi"?fi:sv;
+/* Finska: lagnamn i sammansättning, "APV-otteluissa", "S-Kiekko Valkoinen -otteluissa" (mellanslag före bindestrecket när namnet har flera ord) */
+const fiOtt=(o,suf)=>o+(/\s/.test(o)?" -":"-")+suf;
 const loc=()=>LANG==="fi"?"fi-FI":"sv-SE";
 const TITLES=()=>({pts:T("Poängliga","Pistepörssi"),g:T("Målliga","Maalipörssi"),a:T("Assistliga","Syöttöpörssi"),u:T("Utvisningsliga","Jäähypörssi"),pm:T("Plus/minus","Plus/miinus")});
 /* Matchtyper: serie = från tulospalvelu, tr = träningsmatch, cup = turnering */

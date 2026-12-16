@@ -170,7 +170,7 @@ function viewTeam(){
   if(R.spGames&&(R.ppo||R.pko))cards.push(`<div class="card"><h2>${T("Specialteams","Erikoistilanteet")}</h2>
     <div class="kpis two">${kpi(pctTxt(R.ppg,R.ppo),T("Powerplay","Ylivoima"),T(`${R.ppg} mål på ${R.ppo} tillfällen`,`${R.ppg} maalia ${R.ppo} tilanteesta`))}${kpi(pctTxt(R.pko-R.ppga,R.pko),T("Boxplay","Alivoima"),T(`${R.pko-R.ppga} av ${R.pko} utan insläppt`,`${R.pko-R.ppga}/${R.pko} ilman päästettyä`))}</div>
     ${R.shg||R.shga?`<p class="note">${T(`Mål i boxplay: ${R.shg} gjorda, ${R.shga} insläppta.`,`Alivoimamaalit: ${R.shg} tehtyä, ${R.shga} päästettyä.`)}</p>`:""}</div>`);
-  if(R.shotGames||R.pimGames)cards.push(`<div class="card"><h2>${T("Per match","Per ottelu")}</h2><table class="pt"><thead><tr><th></th><th>${esc(s.tp&&s.tp.abbr||s.lag)}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
+  if(R.shotGames||R.pimGames)cards.push(`<div class="card"><h2>${T("Per match","Ottelua kohden")}</h2><table class="pt"><thead><tr><th></th><th>${esc(s.tp&&s.tp.abbr||s.lag)}</th><th>${T("Motst.","Vast.")}</th></tr></thead><tbody>
     ${R.shotGames?`<tr><td>${T("Skott på mål","Laukaukset maalia kohti")}</td><td>${avg(R.shots,R.shotGames)}</td><td>${avg(R.shotsA,R.shotGames)}</td></tr><tr><td>${T("Räddnings%","Torjunta-%")}</td><td>${pctTxt(R.shotsA-R.ga*R.shotGames/Math.max(1,R.gp),R.shotsA)}</td><td>${pctTxt(R.shots-R.gf*R.shotGames/Math.max(1,R.gp),R.shots)}</td></tr>`:""}
     ${R.pimGames?`<tr><td>${T("Utvisningsminuter","Jäähyminuutit")}</td><td>${avg(R.pim,R.pimGames)}</td><td>${avg(R.pimA,R.pimGames)}</td></tr>`:""}</tbody></table></div>`);
   /* Mot varje motståndare: V–O–F och mål, flest matcher först */

@@ -44,7 +44,7 @@ function h2hCard(opp,curId,max){
   const {ms,R}=meetings(opp),us=ownName(cur());
   const other=ms.filter(m=>m.id!==curId);
   if(!other.length)return "";
-  return `<div class="card"><h2>${T("Mot","Vastaan")} ${esc(opp)} ${T("den här säsongen","tällä kaudella")}</h2>
+  return `<div class="card"><h2>${T("Mot "+esc(opp)+" den här säsongen",esc(fiOtt(opp,"ottelut"))+" tällä kaudella")}</h2>
     <div class="h2hsum"><span>${logo(us,"s")}<b>${esc(us)}</b></span><b class="hsc">${R.gf}<i>–</i>${R.ga}<small>${T("mål totalt","maalit yhteensä")}</small></b><span><b>${esc(opp)}</b>${logo(opp,"s")}</span></div>
     <p class="h2hrec">${esc(us)}: ${recTxt(R)}</p>
     <div class="list flat">${other.slice(0,max||5).map(gameRow).join("")}</div>${other.length>(max||5)?`<p class="note" style="margin:8px 0 0">${T(`+ ${other.length-(max||5)} tidigare möten under Matcher`,`+ ${other.length-(max||5)} aiempaa ottelua kohdassa Ottelut`)}</p>`:""}</div>`;
@@ -87,28 +87,28 @@ function maxPer(per,k){
 }
 function prepInsights(opp,R,A){
   const s=cur(),out=[],pct=(a,b)=>b?Math.round(a/b*100)+" %":"–";
-  if(R.gp){const us=ownName(s);out.push(T(`Hittills mot ${opp}: ${recTxt(R)}. Mål ${us} ${R.gf}, ${opp} ${R.ga}.`,`Tähän asti vastaan ${opp}: ${recTxt(R)}. Maalit ${us} ${R.gf}, ${opp} ${R.ga}.`))}
-  else out.push(T(`Första mötet med ${opp} den här säsongen.`,`Ensimmäinen kohtaaminen ${opp}:n kanssa tällä kaudella.`));
+  if(R.gp){const us=ownName(s);out.push(T(`Hittills mot ${opp}: ${recTxt(R)}. Mål ${us} ${R.gf}, ${opp} ${R.ga}.`,`${fiOtt(opp,"otteluissa")} tähän asti ${recTxt(R)}. Maalit ${us} ${R.gf}, ${opp} ${R.ga}.`))}
+  else out.push(T(`Första mötet med ${opp} den här säsongen.`,`Kauden ensimmäinen ${fiOtt(opp,"ottelu")}.`));
   /* perioder mot motståndaren, sedan hela säsongen */
   const ga=maxPer(R.per,"a"),gf=maxPer(R.per,"f");
-  if(ga&&ga.tot>=3&&ga.v/ga.tot>=.4)out.push(T(`Mot ${opp} har vi släppt in flest mål i ${perOrd(ga.i)} (${ga.v} av ${ga.tot}).`,`Vastaan ${opp} olemme päästäneet eniten maaleja ${perOrd(ga.i)} (${ga.v}/${ga.tot}).`));
-  if(gf&&gf.tot>=3&&gf.v/gf.tot>=.4)out.push(T(`Mot ${opp} har vi gjort flest mål i ${perOrd(gf.i)} (${gf.v} av ${gf.tot}).`,`Vastaan ${opp} olemme tehneet eniten maaleja ${perOrd(gf.i)} (${gf.v}/${gf.tot}).`));
+  if(ga&&ga.tot>=3&&ga.v/ga.tot>=.4)out.push(T(`Mot ${opp} har vi släppt in flest mål i ${perOrd(ga.i)} (${ga.v} av ${ga.tot}).`,`${fiOtt(opp,"otteluissa")} olemme päästäneet eniten maaleja ${perOrd(ga.i)} (${ga.v}/${ga.tot}).`));
+  if(gf&&gf.tot>=3&&gf.v/gf.tot>=.4)out.push(T(`Mot ${opp} har vi gjort flest mål i ${perOrd(gf.i)} (${gf.v} av ${gf.tot}).`,`${fiOtt(opp,"otteluissa")} olemme tehneet eniten maaleja ${perOrd(gf.i)} (${gf.v}/${gf.tot}).`));
   const sa=maxPer(A.per,"a");
   if(sa&&sa.tot>=6&&sa.v/sa.tot>=.38&&!(ga&&ga.i===sa.i&&ga.tot>=3))out.push(T(`Under säsongen släpper vi in flest mål i ${perOrd(sa.i)} (${sa.v} av ${sa.tot}).`,`Kaudella päästämme eniten maaleja ${perOrd(sa.i)} (${sa.v}/${sa.tot}).`));
   /* utvisningar */
   if(R.pimGames&&A.pimGames){
     const a=R.pim/R.pimGames,b=A.pim/A.pimGames,o=R.pimA/R.pimGames;
-    if(a>=b*1.25&&a-b>=2)out.push(T(`Vi har suttit mer utvisade mot ${opp}: ${dec1(a)} min per match (säsongen ${dec1(b)}).`,`Olemme istuneet enemmän jäähyllä vastaan ${opp}: ${dec1(a)} min/ottelu (kausi ${dec1(b)}).`));
-    else if(a<=b*.75&&b-a>=2)out.push(T(`Mot ${opp} har vi hållit oss ute ur utvisningsbåset: ${dec1(a)} min per match (säsongen ${dec1(b)}).`,`Vastaan ${opp} olemme välttäneet jäähyjä: ${dec1(a)} min/ottelu (kausi ${dec1(b)}).`));
-    if(o-a>=4)out.push(T(`${opp} har tagit fler utvisningar än vi (${dec1(o)} mot ${dec1(a)} min per match), så powerplay kan bli viktigt.`,`${opp} on ottanut enemmän jäähyjä (${dec1(o)} vs ${dec1(a)} min/ottelu), joten ylivoima voi ratkaista.`));
+    if(a>=b*1.25&&a-b>=2)out.push(T(`Vi har suttit mer utvisade mot ${opp}: ${dec1(a)} min per match (säsongen ${dec1(b)}).`,`${fiOtt(opp,"otteluissa")} olemme istuneet jäähyllä tavallista enemmän: ${dec1(a)} min/ottelu (koko kausi ${dec1(b)}).`));
+    else if(a<=b*.75&&b-a>=2)out.push(T(`Mot ${opp} har vi hållit oss ute ur utvisningsbåset: ${dec1(a)} min per match (säsongen ${dec1(b)}).`,`${fiOtt(opp,"otteluissa")} olemme pysyneet poissa jäähyaitiosta: ${dec1(a)} min/ottelu (koko kausi ${dec1(b)}).`));
+    if(o-a>=4)out.push(T(`${opp} har tagit fler utvisningar än vi (${dec1(o)} mot ${dec1(a)} min per match), så powerplay kan bli viktigt.`,`${opp} on ottanut enemmän jäähyjä kuin me (${dec1(o)} ja ${dec1(a)} min/ottelu), joten ylivoima voi ratkaista.`));
   }
   /* special teams */
-  if(R.ppo>=3)out.push(T(`Powerplay mot ${opp}: ${R.ppg} mål på ${R.ppo} tillfällen (${pct(R.ppg,R.ppo)}, säsongen ${pct(A.ppg,A.ppo)}).`,`Ylivoima vastaan ${opp}: ${R.ppg} maalia ${R.ppo} tilanteesta (${pct(R.ppg,R.ppo)}, kausi ${pct(A.ppg,A.ppo)}).`));
-  if(R.pko>=3)out.push(T(`Boxplay mot ${opp}: ${R.pko-R.ppga} av ${R.pko} utan insläppt mål (${pct(R.pko-R.ppga,R.pko)}).`,`Alivoima vastaan ${opp}: ${R.pko-R.ppga}/${R.pko} ilman päästettyä maalia (${pct(R.pko-R.ppga,R.pko)}).`));
+  if(R.ppo>=3)out.push(T(`Powerplay mot ${opp}: ${R.ppg} mål på ${R.ppo} tillfällen (${pct(R.ppg,R.ppo)}, säsongen ${pct(A.ppg,A.ppo)}).`,`${fiOtt(opp,"otteluissa")} ylivoimalla ${R.ppg} maalia ${R.ppo} ylivoimasta (${pct(R.ppg,R.ppo)}, koko kausi ${pct(A.ppg,A.ppo)}).`));
+  if(R.pko>=3)out.push(T(`Boxplay mot ${opp}: ${R.pko-R.ppga} av ${R.pko} utan insläppt mål (${pct(R.pko-R.ppga,R.pko)}).`,`${fiOtt(opp,"otteluissa")} alivoimalla ${R.pko-R.ppga}/${R.pko} ilman päästettyä maalia (${pct(R.pko-R.ppga,R.pko)}).`));
   /* skott */
   if(R.shotGames){const a=R.shots/R.shotGames,b=R.shotsA/R.shotGames;
     if(b>=a*1.3&&b-a>=5)out.push(T(`${opp} har skjutit klart mer: ${dec1(b)} skott per match mot våra ${dec1(a)}.`,`${opp} on laukonut selvästi enemmän: ${dec1(b)} laukausta/ottelu, me ${dec1(a)}.`));
-    else if(a>=b*1.3&&a-b>=5)out.push(T(`Vi har skjutit klart mer mot ${opp}: ${dec1(a)} skott per match mot ${dec1(b)}.`,`Olemme laukoneet selvästi enemmän: ${dec1(a)} laukausta/ottelu, ${opp} ${dec1(b)}.`))}
+    else if(a>=b*1.3&&a-b>=5)out.push(T(`Vi har skjutit klart mer mot ${opp}: ${dec1(a)} skott per match mot ${dec1(b)}.`,`${fiOtt(opp,"otteluissa")} olemme laukoneet selvästi enemmän: ${dec1(a)} laukausta/ottelu, ${opp} ${dec1(b)}.`))}
   /* motståndarens form och målsnitt i serien */
   const f=teamForm(opp);let run=0;for(let i=f.length-1;i>=0&&f[i].r===(f[f.length-1]||{}).r;i--)run++;
   if(run>=3&&f[f.length-1].r!=="T")out.push(f[f.length-1].r==="W"?T(`${opp} har vunnit sina ${run} senaste matcher.`,`${opp} on voittanut ${run} viimeisintä otteluaan.`):T(`${opp} har förlorat sina ${run} senaste matcher.`,`${opp} on hävinnyt ${run} viimeisintä otteluaan.`));
@@ -131,7 +131,7 @@ function prepCards(g){
     if(R.pimGames)rows.push([T("Utvisningsmin per match","Jäähymin / ottelu"),r1(R.pim/R.pimGames),r1(R.pimA/R.pimGames),{f:dec1,low:true}]);
     if(R.spGames&&(R.ppo||R.pko))rows.push([T("Mål i powerplay","Ylivoimamaalit"),R.ppg,R.ppga]);
     const per=R.per.map((x,i)=>x?[i<3?T((i+1)+". perioden",(i+1)+". erä"):T("Förlängning","Jatkoaika"),x.f,x.a]:null).filter(Boolean);
-    html+=`<div class="card"><h2>${T("Mot","Vastaan")} ${esc(opp)} ${T("i år","tällä kaudella")} <span class="mu">· ${R.gp} ${T(R.gp===1?"match":"matcher",R.gp===1?"ottelu":"ottelua")}</span></h2>${cmpHead(us,opp)}${cmpRows(rows)}
+    html+=`<div class="card"><h2>${T("Mot "+esc(opp)+" i år",esc(fiOtt(opp,"ottelut"))+" tällä kaudella")} <span class="mu">· ${R.gp} ${T(R.gp===1?"match":"matcher",R.gp===1?"ottelu":"ottelua")}</span></h2>${cmpHead(us,opp)}${cmpRows(rows)}
       ${per.length?`<h3 class="sec2">${T("Mål per period","Maalit erittäin")}</h3>${cmpRows(per)}`:""}</div>`;
   }
   /* hela säsongen per period som jämförelse */

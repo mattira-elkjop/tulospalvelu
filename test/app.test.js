@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- linkSave,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
+ linkSave,fiOtt,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -1435,4 +1435,10 @@ test("förklaringar: (i) och understrukna rader öppnar en förklaring för varj
   const shot = [...A.advTeamCards(A.fMatches()), A.gameStateCard(A.fMatches())].join("");
   assert.doesNotMatch(shot, /data-a="info"/, "inga knappar på skärmbilden");
   assert.ok(shot.includes("Svarsmål inom 2 min"), "texten finns kvar");
+});
+
+test("finska: lagnamn i sammansättning (APV-otteluissa, S-Kiekko Valkoinen -otteluissa)", () => {
+  const A = makeApp(baseData());
+  assert.equal(A.fiOtt("APV", "otteluissa"), "APV-otteluissa");
+  assert.equal(A.fiOtt("S-Kiekko Valkoinen", "ottelut"), "S-Kiekko Valkoinen -ottelut");
 });

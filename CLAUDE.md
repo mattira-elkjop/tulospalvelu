@@ -9,7 +9,7 @@ Intern poängliga för juniorhockeylag. Statistiken hämtas från tulospalvelu.l
 ## Regler som inte får brytas
 
 - **Inga spelarnamn i repot**, varken i kod, testdata eller dokumentation (användarens krav, repot är publikt). Truppen hämtas från tulospalvelu. Testdata är påhittad ("Testi Alfa", "Spelare 5"). Exporterade CSV-filer innehåller namn och ignoreras av git.
-- Appens texter finns på svenska och finska. Ny text skrivs alltid som `T("svenska","suomi")`.
+- Appens texter finns på svenska och finska. Ny text skrivs alltid som `T("svenska","suomi")`. Varje språk skrivs som man naturligt säger det i hockeysammanhang, inte översatt ord för ord (från engelska eller mellan språken). Svenska: "läge" = powerplay/boxplay (specialläge), "ställning" = resultatet just då (i ledning/oavgjort/i underläge). Finska: "tilanne" betyder ställningen; powerplay och boxplay är "erikoistilanteet", och man säger "tasakentällisin, ylivoimalla, alivoimalla" (inte "miesvahvuus"). "Pistetahti" i stället för "pisteet per ottelu" i löptext, "kuittaus" om svarsmål. Motståndaren i finsk text: `fiOtt(opp,"otteluissa")` → "APV-otteluissa" (inte "vastaan APV", lagnamn böjs inte).
 - Appen ska vara en självständig HTML-fil utan externa beroenden utöver Google Fonts.
 
 ## Filer
