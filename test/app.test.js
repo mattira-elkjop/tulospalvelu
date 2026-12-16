@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- careerTotals,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
+ careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -1304,4 +1304,54 @@ test("karriär: nivåns hela lista i varje delserie (direktsökning) räknas en 
   const out = A.careerTotals(rows).map(x => [x.ssid, x.sn, x.gp]).sort((a, b) => a[0] - b[0]);
   assert.deepEqual(plain(out), [[1, "U14 Valkoinen", 25], [5, "U15 C, lohko 1", 3], [6, "U16 lohko 1", 2], [7, "U16 jatkosarja", 2]]);
   assert.equal(A.careerTotals([r(5, "x", "", 3, 1, 0)]).length, 1, "rader utan nivå (äldre sparade) lämnas orörda");
+});
+
+test("jämnåriga och genombrott: bara med avancerad analys, namnen hämtas när listan visas", async () => {
+  const d = statsData();
+  const A0 = makeApp(d), now = A0.tpSeasonNow();
+  const pct = [{ season: now, lv: "U14 Valkoinen", yob: 2012, pos: "F", gp: 20, g: 15, a: 10, ck: "pos", n: 180, p: 91, pg: 88, pa: 79 },
+    { season: now - 1, lv: "U13 AA", yob: 2012, pos: "", gp: 18, g: 5, a: 5, ck: "yob", n: 420, p: 55 }];
+  const brk = [[501, "U13 Valkoinen", 2014, "", 1, OPP, "Borta", 10, 9, 7, 92, 40, "U12 AA", 5, 0],
+    [777, "U13 Valkoinen", 2014, "", 4378, 7, "Prot", 9, 6, 6, 85, 30, "U12 AA", 0, 1],
+    [888, "U16 SM-sarja", 2011, "D", 55, 8, "SM", 20, 3, 12, 80, 20, "U16 Mestis", -10, 0]];
+  const gp = [];
+  d.tp = {
+    career: () => ({ rows: [{ season: now, ssid: 1, tid: OPP, team: "Borta", gp: 2, g: 4, a: 2, u: 2, yob: 2012, sn: "U13 lohko 2" }], seasons: [{ season: now, done: 1, at: 5 }], pct, q: 2 }),
+    "helpers/getgoalkeepers": () => ({ Players: [] }),
+    breakouts: q => ({ season: Number(q.season), at: 1, list: Number(q.season) === now ? brk : [] }),
+    "helpers/getplayers": q => { if (q.pid) { gp.push(q.pid); return { Players: d.players.filter(p => String(p.PlayerID) === q.pid) }; } return { Players: d.players }; },
+    "helpers/getteamserieroster": q => ({ Players: q.teamid === "7" ? [{ PlayerID: 777, FirstName: "testi", LastName: "PROTO", JerseyNr: 3 }] : [] }),
+  };
+  const A = makeApp(d);
+  await A.tpSync(false);
+  A.cur().serie = "U13 Valkoinen, lohko 3b";
+  await A.careerReg(501);
+  const x = () => A.scoutInfo(501);
+  assert.doesNotMatch(A.viewScout(x()), /Jämfört med jämnåriga/, "av som standard");
+  assert.doesNotMatch(A.viewPlayers(), /Genombrott/);
+  A.S.adv = true;
+  let h = A.viewScout(x());
+  assert.match(h, /Jämfört med jämnåriga/);
+  assert.match(h, /födda 2012, forwards · 180 spelare/);
+  assert.match(h, />91 <small class="up">▲ 36<\/small>/, "percentil och ändring mot förra säsongen");
+  assert.match(h, /2:a kvartalet \(apr–jun\)/);
+  assert.match(h, /<td>88<\/td><td>79<\/td>/, "percentil för mål och assist per match");
+  assert.doesNotMatch(h, /2012-0\d-/, "inget födelsedatum");
+  // Genombrott: nivån som det egna laget spelar på väljs först
+  await A.brkLoad(now);
+  h = A.viewPlayers();
+  assert.match(h, /Genombrott/);
+  assert.match(h, /<option value="U13 Valkoinen" selected>/);
+  assert.match(h, /40 → 92/);
+  assert.doesNotMatch(h, /80 → /, "andra nivåer visas inte");
+  await A.brkNames(now, brk.slice(0, 2));
+  assert.deepEqual(gp, ["501"], "serielistan per spelare (Workern filtrerar)");
+  assert.equal(A.BRKN.get(501), "Testi Muu"); assert.equal(A.BRKN.get(777), "Testi Proto", "truppen för serier utan statistik");
+  h = A.viewPlayers();
+  assert.match(h, /data-a="fp-open" data-id="777"/);
+  assert.match(A.viewScout(A.scoutInfo(777)), /Testi Proto/, "scoutsidan öppnas för en spelare från listan");
+  A.S.adv = false;
+  A.S.lang = "fi"; A.setLang("fi"); A.S.adv = true;
+  assert.match(A.viewPlayers(), /Läpimurrot/);
+  assert.match(A.viewScout(x()), /Verrattuna ikätovereihin/);
 });

@@ -15,6 +15,7 @@ function fakeD1() {
     bind: (...a) => stmt(sql, a),
     all: async () => ({ results: db.prepare(sql).all(...args) }),
     run: async () => ({ meta: { rows_written: Number(db.prepare(sql).run(...args).changes) } }),
+    first: async () => db.prepare(sql).get(...args) ?? null,
   });
   return { prepare: sql => stmt(sql), batch: async list => Promise.all(list.map(s => (/^\s*SELECT/i.test(s.sql) ? s.all() : s.run().then(r => ({ results: [], meta: r.meta }))))), raw: db };
 }
@@ -66,7 +67,7 @@ test("nattligt jobb: juniorserier, bara ändrade serier skrivs, gamla säsonger 
     return new Response("{}", { status: 404 });
   };
   const logs = [];
-  const opts = { fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 2, key: KEY, log: m => logs.push(m) };
+  const opts = { fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 2, full: 0, key: KEY, log: m => logs.push(m) };
   const s1 = await crawl(opts);
   assert.equal(s1.written, 2 * (2 + 1) + 1 + 1, "två säsonger: två serier + rad, klarmarkering");
   const c = await (await call(e, "career?pid=501")).json();
@@ -76,7 +77,7 @@ test("nattligt jobb: juniorserier, bara ändrade serier skrivs, gamla säsonger 
   assert.equal(s2.written, 1, "andra natten: inget ändrat, bara pågående säsong klarmarkeras igen");
   assert.ok(logs.some(m => /Säsong 2026: klar sedan tidigare/.test(m)));
   assert.equal(junior("U13 Valkoinen"), true); assert.equal(junior("U 9 Leijonaliiga"), false); assert.equal(junior("Mestis"), false); assert.equal(junior("N16"), true);
-  assert.deepEqual(compact([{ PlayerID: 1, TeamID: 2, TeamAbbrv: "X", FirstName: "Testi", Yob: "2010" }]), [[1, 2, "X", 0, 0, 0, 0, 2010]], "namn tas inte med");
+  assert.deepEqual(compact([{ PlayerID: 1, TeamID: 2, TeamAbbrv: "X", FirstName: "Testi", Yob: "2010", RoleAbbrv: "P", DateOfBirth: "2010-08-15" }]), [[1, 2, "X", 0, 0, 0, 0, 2010, "D", 3]], "namn och födelsedatum tas inte med, bara kvartalet");
 });
 
 test("nattligt jobb: fel nyckel eller saknad nyckel i Workern stoppar innan tulospalvelu anropas", async () => {
@@ -189,8 +190,108 @@ test("nattligt jobb: samma lista i flera delserier skrivs bara en gång", async 
     if (p === "helpers/getplayers") return J({ Players: list });
     return new Response("{}", { status: 404 });
   };
-  const s = await crawl({ fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 1, key: KEY, log: () => {} });
+  const s = await crawl({ fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 1, full: 0, key: KEY, log: () => {} });
   assert.equal(s.written, 3 + 2 + 1, "tre serierader, två spelarrader en gång, klarmarkering");
   const c = await (await call(e, "career?pid=501")).json();
   assert.equal(c.rows.length, 1); assert.equal(c.rows[0].sn, "U14 Valkoinen");
+});
+
+import { roleOf, quarterOf, levelSeasons, buildNorms, pctFor, pctIn, breakouts, MIN_N } from "../proxy/worker.js";
+
+test("percentiler: position, kvartal, säsong per nivå, grupper och genombrott", () => {
+  assert.deepEqual(["H", "P", "MV", "KP", ""].map(roleOf), ["F", "D", "G", "", ""]);
+  assert.deepEqual(["2012-01-31", "2012-04-01", "2012-09-30", "2012-12-01", "", "1.2.2012"].map(quarterOf), [1, 2, 3, 4, 0, 0]);
+  // Två delserier på samma nivå summeras, protokollrader räknar bara matcher som utespelare
+  const L = levelSeasons([
+    { pid: 1, season: 2027, ssid: 10, tid: 7, team: "L", lv: "U14 Valkoinen ", gp: 6, g: 2, a: 1, u: 0, yob: 2012, pos: "F", q: 2 },
+    { pid: 1, season: 2027, ssid: 11, tid: 7, team: "L", lv: "U14 Valkoinen", gp: 10, g: 5, a: 5, u: 4, yob: 2012, pos: "", q: 2 },
+    { pid: 2, season: 2027, ssid: 20, tid: 8, team: "M", lv: "U13 Valkoinen", gp: 10, gg: 8, g: 0, a: 1, u: 0, yob: 0, src: "p" },
+  ]);
+  assert.deepEqual(L.map(x => [x.pid, x.lv, x.gp, x.g, x.a, x.pos, x.q, x.ssid, x.src]), [[1, "U14 Valkoinen", 16, 7, 6, "F", 2, 11, ""], [2, "U13 Valkoinen", 2, 0, 1, "G", 0, 20, "p"]]);
+  // Mittrang: lika värden räknas till hälften
+  assert.equal(pctIn([0, 0, 50, 100], 0), 25); assert.equal(pctIn([0, 0, 50, 100], 100), 88);
+  // Grupper: minst MIN_N spelare. Position bara där den finns, annars födelseår, annars hela nivån.
+  const mk = (pid, yob, pos, p, gp = 10) => ({ pid, season: 2027, lv: "U16 SM-sarja", gp, g: p, a: 0, u: 0, yob, pos, q: 1, ssid: 1, tid: 1, team: "X", src: "" });
+  const S = [];
+  for (let i = 0; i < MIN_N; i++) S.push(mk(100 + i, 2011, "F", i));
+  for (let i = 0; i < 10; i++) S.push(mk(200 + i, 2011, "D", i), mk(300 + i, 2010, "D", i));
+  S.push(mk(400, 2011, "G", 0), mk(401, 2011, "F", 50, 4)); // målvakt och för få matcher räknas inte
+  const N = buildNorms(S);
+  assert.deepEqual(Object.keys(N).sort(), ["U16 SM-sarja|2011|", "U16 SM-sarja|2011|F", "U16 SM-sarja||"]);
+  assert.equal(N["U16 SM-sarja|2011|"].n, 40); assert.equal(N["U16 SM-sarja||"].n, 50);
+  assert.equal(pctFor(mk(100, 2011, "F", 29), N).ck, "pos");
+  assert.equal(pctFor(mk(1, 2011, "D", 9), N).ck, "yob", "backarna 2011 är för få: hela årskullen");
+  assert.equal(pctFor(mk(1, 2010, "D", 9), N).ck, "lv", "2010 är för få: hela nivån");
+  assert.equal(pctFor(mk(1, 2011, "F", 5, 4), N), null, "för få matcher");
+  // Genombrott: ökningen jämförs med den förväntade för samma nivåbyte
+  const best = new Map(), prev = {};
+  for (let i = 0; i < 20; i++) { best.set(i, { x: { lv: "B", gp: 10, yob: 2011, pos: "", ssid: 1, tid: 1, team: "X", g: 0, a: 0 }, p: { p: 80 } }); prev[i] = [40, 10, "A"]; }
+  best.set(99, { x: { lv: "B", gp: 10, yob: 2011, pos: "", ssid: 1, tid: 1, team: "X", g: 9, a: 9 }, p: { p: 95 } }); prev[99] = [10, 10, "A"];
+  // Förra säsongen jämförd med hela nivån (spelade i en äldre klass): inget genombrott
+  best.set(98, { x: { lv: "B", gp: 10, yob: 2011, pos: "", ssid: 1, tid: 1, team: "X", g: 9, a: 9 }, p: { p: 99 } }); prev[98] = [1, 10, "A", 0];
+  best.set(97, { x: { lv: "B", gp: 10, yob: 2011, pos: "", ssid: 1, tid: 1, team: "X", g: 9, a: 9 }, p: { p: 99, ck: "lv" } }); prev[97] = [1, 10, "A", 1];
+  const b = breakouts(best, prev);
+  assert.deepEqual(b.map(x => x[0]), [99], "+40 är väntat vid bytet A → B, +85 är ett genombrott");
+  assert.equal(b[0][13], 40);
+});
+
+test("nattligt jobb: jämförelsegrupper, percentiler i karriären och genombrott, utan namn och födelsedatum", async () => {
+  const e = env();
+  const players = season => Array.from({ length: 40 }, (_, i) => ({ PlayerID: 600 + i, TeamID: 7 + (i % 4), TeamAbbrv: "L" + (i % 4), PlayerGames: 10,
+    PlayerGoals: i === 0 ? (season === 2027 ? 60 : 0) : i, PlayerAssists: 0, PlayerPenaltyMin: 0, Yob: "2012", RoleAbbrv: i % 2 ? "H" : "P",
+    DateOfBirth: "2012-0" + (1 + (i % 9)) + "-15", FirstName: "Testi", LastName: "Pelaaja" + i }));
+  const fetchFn = async (url, init) => {
+    const u = new URL(url), p = u.pathname.slice(1), q = Object.fromEntries(u.searchParams);
+    if (["ingest", "crawl-state", "norms", "pline-totals"].includes(p)) return call(e, p + (u.search || ""), init);
+    const J = b => new Response(JSON.stringify(b), { status: 200 });
+    if (p === "helpers/getlevels") return J([{ LevelID: 1, LevelName: "U14 Valkoinen" }]);
+    if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+    if (p === "serie/helpers/getsubseries") return J([{ subSerieId: Number(q.season) * 10, subSerieName: "U14 Valkoinen, lohko 1" }]);
+    if (p === "helpers/getplayers") return J({ Players: players(Number(q.season)) });
+    return new Response("{}", { status: 404 });
+  };
+  const logs = [];
+  const opts = { fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 2, full: 2, key: KEY, log: m => logs.push(m) };
+  await crawl(opts);
+  // Registret: position och kvartal, inget datum, inga namn
+  const cols = e.DB.raw.prepare("SELECT name FROM pragma_table_info('stats')").all().map(r => r.name);
+  assert.ok(cols.includes("pos") && cols.includes("q"));
+  assert.ok(!JSON.stringify(e.DB.raw.prepare("SELECT * FROM stats").all()).match(/2012-0|Testi|Pelaaja/), "inget födelsedatum eller namn i registret");
+  assert.deepEqual({ ...e.DB.raw.prepare("SELECT pos, q FROM stats WHERE pid = 601 AND season = 2027").get() }, { pos: "F", q: 1 });
+  assert.ok(!JSON.stringify(e.DB.raw.prepare("SELECT d FROM norms").all()).match(/Testi|Pelaaja|2012-0/));
+  // Karriären: percentiler per säsong
+  const c = await (await call(e, "career?pid=600")).json();
+  assert.equal(c.q, 1);
+  assert.deepEqual(c.pct.map(x => [x.season, x.lv, x.ck, x.n]), [[2027, "U14 Valkoinen", "yob", 40], [2026, "U14 Valkoinen", "yob", 40]]);
+  assert.ok(c.pct[0].p >= 95 && c.pct[1].p <= 5, "från sist till först");
+  assert.deepEqual([c.pct[0].g, c.pct[0].a, c.pct[0].gp], [60, 0, 10], "spelarens egna siffror, percentilerna i pg och pa");
+  assert.ok(c.pct[0].pg >= 95);
+  assert.ok(!("pos" in c.rows[0]) && !("q" in c.rows[0]));
+  // Genombrott för 2027 (räknas när 2026 är klar i samma körning)
+  const b = await (await call(e, "breakouts?season=2027")).json();
+  assert.deepEqual(b.list.map(x => x[0]), [600]);
+  assert.ok(!JSON.stringify(b).match(/Testi|Pelaaja/));
+  assert.ok(logs.some(m => /Säsong 2027: 1 jämförelsegrupper/.test(m)) || logs.some(m => /jämförelsegrupper/.test(m)));
+  assert.ok(!JSON.stringify(logs).match(/Testi|Pelaaja/), "inga namn i loggen");
+  // Andra natten: 2026 är klar med grupper och hoppas över, genombrotten för 2027 räknas mot den sparade tabellen
+  logs.length = 0;
+  const s2 = await crawl(opts);
+  assert.ok(logs.some(m => /Säsong 2026: klar sedan tidigare/.test(m)));
+  assert.equal((await (await call(e, "breakouts?season=2027")).json()).list.length, 1);
+  assert.ok(s2.written < 20, "oförändrade rader skrivs inte om: " + s2.written);
+  // Nyckeln krävs för jobbets egna anrop
+  assert.equal((await call(e, "norms?season=2026&k=~pp")).status, 403);
+});
+
+test("register: en äldre databas utan position och kvartal får kolumnerna, och karriären fungerar", async () => {
+  const e = env();
+  e.DB.raw.exec(`CREATE TABLE stats (pid INTEGER NOT NULL, season INTEGER NOT NULL, ssid INTEGER NOT NULL, tid INTEGER NOT NULL,
+     team TEXT, gp INTEGER, g INTEGER, a INTEGER, u INTEGER, yob INTEGER, PRIMARY KEY (pid, season, ssid, tid)) WITHOUT ROWID;
+     CREATE TABLE seasons (season INTEGER PRIMARY KEY, done INTEGER, n INTEGER, at INTEGER);
+     INSERT INTO stats VALUES (5, 2026, 1, 2, 'X', 3, 1, 1, 0, 2012); INSERT INTO seasons VALUES (2026, 1, 1, 0);`);
+  const c = await (await call(e, "career?pid=5")).json();
+  assert.equal(c.rows.length, 1); assert.deepEqual(c.pct, []);
+  const r = await post(e, { season: 2026, ssid: 1, name: "S", level: "U14", hash: "h", rows: [[5, 2, "X", 4, 1, 1, 0, 2012, "F", 2]] });
+  assert.equal(r.status, 200);
+  assert.deepEqual({ ...e.DB.raw.prepare("SELECT gp, pos, q FROM stats WHERE pid = 5").get() }, { gp: 4, pos: "F", q: 2 });
 });

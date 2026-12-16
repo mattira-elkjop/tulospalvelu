@@ -17,7 +17,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    (alla lag). Nyaste säsongen vinner. */
 function knownPlayers(){
   const M=new Map(),put=o=>{const x=M.get(o.id);if(!x||(o.season||0)>=(x.season||0))M.set(o.id,{...x,...o,y:o.y||(x&&x.y)||0})};
-  FOL.forEach(put);
+  EXT.forEach(put);FOL.forEach(put);
   D.seasons.forEach(s=>{
     if(!s.tp)return;const base={season:s.tp.season,ssid:s.tp.ssid,sname:s.serie||""};
     (s.tpSeries||[]).forEach(r=>put({...base,id:r.id,n:r.n,t:r.t,tid:r.tid,y:r.y,row:r}));
@@ -100,6 +100,8 @@ function regMerge(car,reg){
   rr.forEach(r=>{if(r.gq)return;const o=was.get(r.season+":"+r.ssid+":"+r.tid);if(o&&o.gq&&o.gp===r.gp)Object.assign(r,{gq:1,gg:o.gg,gpl:o.gpl,gga:o.gga,gsv:o.gsv})});
   car.rows=car.rows.filter(r=>!inReg.has(r.season)).concat(rr).sort((a,b)=>b.season-a.season||b.gp-a.gp);
   const yr=reg.rows.find(r=>r.yob>0);if(yr)car.y=yr.yob;
+  /* Percentiler mot jämnåriga (avancerad analys) och födelsekvartalet. Registret räknar dem varje natt. */
+  car.pct=Array.isArray(reg.pct)?reg.pct:[];car.q=Number(reg.q)||0;
   car.reg=inReg.size?{n:inReg.size,s:[...inReg],at:Math.max(...reg.seasons.filter(s=>s.done).map(s=>s.at||0))}:null;
   return inReg;
 }
@@ -383,12 +385,12 @@ function viewScout(x){
   const hd=head(esc(x.n),esc([x.t,x.sname,x.season?seasonTxt(x.season):""].filter(Boolean).join(" · "))+(x.y?`<br>${T("Född","Syntynyt")} ${esc(x.y)}`:""),"",{logo:x.t||"",acts:false});
   const acts=`<div class="ctrls">${followBtn(x)}${x.tid&&x.ssid&&!teamFollowed(x)?`<button class="btn" data-a="fp-team" data-id="${esc(x.id)}">${T("Följ laget","Seuraa joukkuetta")} ${esc(x.t||"")}</button>`:""}</div>`;
   const now=r?`<div class="card"><h2>${T("Den här serien","Tämä sarja")}</h2><div class="kpis">${kpi(r.gp,T("Matcher","Ottelut"))}${kpi(r.g,T("Mål","Maalit"))}${kpi(r.a,T("Assist","Syötöt"))}${kpi(r.g+r.a,T("Poäng","Pisteet"))}</div><p class="note">${avg(r.g+r.a,r.gp)} ${T("poäng per match","pistettä per ottelu")} · ${r.u} ${T("utv.min","jäähymin")}</p></div>`:"";
-  return back+`<div class="teamwrap">${hd}<div class="teambody">${acts}${now}${careerCard(x)}${clipsCard(x)}</div></div>`;
+  return back+`<div class="teamwrap">${hd}<div class="teambody">${acts}${now}${careerCard(x)}${pctCard(x)}${clipsCard(x)}</div></div>`;
 }
 /* Karriär, klipp och följ-knapp på det egna lagets spelarsida */
 function scoutSection(p){
   const x=p.tpid?scoutInfo(p.tpid):null;if(!x)return "";
-  return `<div class="ctrls">${followBtn(x)}</div>${careerCard(x)}${clipsCard(x)}`;
+  return `<div class="ctrls">${followBtn(x)}</div>${careerCard(x)}${pctCard(x)}${clipsCard(x)}`;
 }
 function searchHtml(){
   const q=S.q||"";if(q.trim().length<2)return "";

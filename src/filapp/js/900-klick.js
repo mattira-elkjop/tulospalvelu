@@ -166,6 +166,8 @@ document.addEventListener("change",async ev=>{
   if(t.id==="topn"){if(t.value==="all0"){S.top="alla";S.hide=false}else{S.top=t.value;S.hide=true}LS.set("top",S.top);LS.set("hide",S.hide);t.blur();render(true)}
   else if(t.id==="f-pos"){S.fpos=t.value;LS.set("fpos",S.fpos);t.blur();render(true)}
   else if(t.id==="sf-pos"){S.sfpos=t.value;LS.set("sfpos",S.sfpos);t.blur();render(true)}
+  else if(t.id==="brk-lv"){S.brkLv=t.value;LS.set("brklv",S.brkLv);t.blur();render(true)}
+  else if(t.id==="brk-s"){S.brkS=t.value;t.blur();render(true)}
   else if(t.id==="f-sit"){S.fsit=t.value;LS.set("fsit",S.fsit);t.blur();render(true)}
   else if(t.id==="f-type"){S.ftype=t.value;LS.set("ftype",S.ftype);t.blur();render(true)}
   else if(t.id==="f-per"){S.fper=t.value;LS.set("fper",S.fper);t.blur();render(true)}

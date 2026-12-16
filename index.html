@@ -268,6 +268,9 @@ table.car tr.tot td{font-weight:700;border-top:1px solid var(--line)}
 .win{color:var(--ok);font-size:12px;font-weight:600}
 .advt{display:inline-block;vertical-align:2px;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--line);color:var(--muted);font:700 10px var(--font-b);letter-spacing:.04em;text-transform:uppercase}
 .advlink{text-align:center;margin:4px 0 0}
+.pbar{display:inline-block;width:56px;height:6px;border-radius:3px;background:var(--track);vertical-align:middle;margin-right:6px;overflow:hidden}.pbar i{display:block;height:100%;background:var(--accent)}
+.pt.pct td.nw{white-space:nowrap}.pt.pct small.up{color:var(--ok)}.pt.pct small.dn{color:var(--danger)}
+.li .brk{margin-left:auto;text-align:right;white-space:nowrap;padding-left:8px}.li .brk b{display:block;font-variant-numeric:tabular-nums}.li .brk small{color:var(--muted);font-size:12px}
 
 /* resultatmärken V/O/F */
 .res{border-radius:5px;color:#fff;font-weight:700;display:inline-grid;place-items:center}
@@ -465,7 +468,7 @@ const S={
   ftype:LS.get("ftype","all"),fper:LS.get("fper","all"),fsit:LS.get("fsit",""),view:LS.get("view","lag"),sown:LS.get("sown",false),shot:false,
   mid:LS.get("mid",null),mform:null,ev:null,edit:null,sheet:false,toast:null,confirm:null,pending:false,imp:null,csvText:null,
   link:null,sync:null,conflicts:[],
-  fp:null,fpFrom:null,q:"",car:null,clip:null,clipPer:LS.get("clipper","10"),steam:"",carScope:LS.get("carscope","near"),adv:LS.get("adv",false),fpos:LS.get("fpos",""),sfpos:LS.get("sfpos","")
+  fp:null,fpFrom:null,q:"",car:null,clip:null,clipPer:LS.get("clipper","10"),steam:"",carScope:LS.get("carscope","near"),adv:LS.get("adv",false),fpos:LS.get("fpos",""),brkLv:LS.get("brklv",""),brkS:"",sfpos:LS.get("sfpos","")
 };
 if(!["lista","matcher","spel","data"].includes(S.tab))S.tab="lista";
 const cur=()=>D.seasons.find(s=>s.id===sid);
@@ -1263,7 +1266,7 @@ function viewPlayers(){
     return `<div class="li${p.hide?" dim":""}"><span class="nr">${esc(p.nr)}</span><div class="lm tap" data-a="p-open" data-id="${esc(p.id)}"><b>${esc(p.name)}${role?` <span class="mu" style="font-weight:500;font-size:13px">· ${role}</span>`:""}</b><small>${line}</small></div><button class="btn small" data-a="pedit" data-id="${esc(p.id)}">${T("Ändra","Muokkaa")}</button></div>`;
   };
   const shown=players.filter(p=>!p.hide),hidden=players.filter(p=>p.hide);
-  return followCard()+`<div class="sechead"><h3>${T("Lagets spelare","Joukkueen pelaajat")}</h3><span class="count">${shown.length}</span></div>`
+  return followCard()+brkCard()+`<div class="sechead"><h3>${T("Lagets spelare","Joukkueen pelaajat")}</h3><span class="count">${shown.length}</span></div>`
     +(shown.length?`<div class="list">${shown.map(row).join("")}</div>`:`<div class="card empty">${linked?T("Inga spelare ännu. Truppen hämtas med ↻ uppe till höger.","Ei pelaajia vielä. Joukkue haetaan painamalla ↻ oikealla ylhäällä."):T("Inga spelare ännu.","Ei pelaajia vielä.")}</div>`)
     +(hidden.length?`<div class="sechead"><h3>${T("Dolda i listorna","Piilotettu listoilta")}</h3><span class="count">${hidden.length}</span></div><div class="list">${hidden.map(row).join("")}</div>`:"")+add;
 }
@@ -2374,7 +2377,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="e3748c396635";
+const APP_V="81b1e43bf131";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
@@ -2421,7 +2424,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    (alla lag). Nyaste säsongen vinner. */
 function knownPlayers(){
   const M=new Map(),put=o=>{const x=M.get(o.id);if(!x||(o.season||0)>=(x.season||0))M.set(o.id,{...x,...o,y:o.y||(x&&x.y)||0})};
-  FOL.forEach(put);
+  EXT.forEach(put);FOL.forEach(put);
   D.seasons.forEach(s=>{
     if(!s.tp)return;const base={season:s.tp.season,ssid:s.tp.ssid,sname:s.serie||""};
     (s.tpSeries||[]).forEach(r=>put({...base,id:r.id,n:r.n,t:r.t,tid:r.tid,y:r.y,row:r}));
@@ -2504,6 +2507,8 @@ function regMerge(car,reg){
   rr.forEach(r=>{if(r.gq)return;const o=was.get(r.season+":"+r.ssid+":"+r.tid);if(o&&o.gq&&o.gp===r.gp)Object.assign(r,{gq:1,gg:o.gg,gpl:o.gpl,gga:o.gga,gsv:o.gsv})});
   car.rows=car.rows.filter(r=>!inReg.has(r.season)).concat(rr).sort((a,b)=>b.season-a.season||b.gp-a.gp);
   const yr=reg.rows.find(r=>r.yob>0);if(yr)car.y=yr.yob;
+  /* Percentiler mot jämnåriga (avancerad analys) och födelsekvartalet. Registret räknar dem varje natt. */
+  car.pct=Array.isArray(reg.pct)?reg.pct:[];car.q=Number(reg.q)||0;
   car.reg=inReg.size?{n:inReg.size,s:[...inReg],at:Math.max(...reg.seasons.filter(s=>s.done).map(s=>s.at||0))}:null;
   return inReg;
 }
@@ -2787,12 +2792,12 @@ function viewScout(x){
   const hd=head(esc(x.n),esc([x.t,x.sname,x.season?seasonTxt(x.season):""].filter(Boolean).join(" · "))+(x.y?`<br>${T("Född","Syntynyt")} ${esc(x.y)}`:""),"",{logo:x.t||"",acts:false});
   const acts=`<div class="ctrls">${followBtn(x)}${x.tid&&x.ssid&&!teamFollowed(x)?`<button class="btn" data-a="fp-team" data-id="${esc(x.id)}">${T("Följ laget","Seuraa joukkuetta")} ${esc(x.t||"")}</button>`:""}</div>`;
   const now=r?`<div class="card"><h2>${T("Den här serien","Tämä sarja")}</h2><div class="kpis">${kpi(r.gp,T("Matcher","Ottelut"))}${kpi(r.g,T("Mål","Maalit"))}${kpi(r.a,T("Assist","Syötöt"))}${kpi(r.g+r.a,T("Poäng","Pisteet"))}</div><p class="note">${avg(r.g+r.a,r.gp)} ${T("poäng per match","pistettä per ottelu")} · ${r.u} ${T("utv.min","jäähymin")}</p></div>`:"";
-  return back+`<div class="teamwrap">${hd}<div class="teambody">${acts}${now}${careerCard(x)}${clipsCard(x)}</div></div>`;
+  return back+`<div class="teamwrap">${hd}<div class="teambody">${acts}${now}${careerCard(x)}${pctCard(x)}${clipsCard(x)}</div></div>`;
 }
 /* Karriär, klipp och följ-knapp på det egna lagets spelarsida */
 function scoutSection(p){
   const x=p.tpid?scoutInfo(p.tpid):null;if(!x)return "";
-  return `<div class="ctrls">${followBtn(x)}</div>${careerCard(x)}${clipsCard(x)}`;
+  return `<div class="ctrls">${followBtn(x)}</div>${careerCard(x)}${pctCard(x)}${clipsCard(x)}`;
 }
 function searchHtml(){
   const q=S.q||"";if(q.trim().length<2)return "";
@@ -3101,6 +3106,99 @@ const fpos=()=>hasFD()&&(S.fpos==="F"||S.fpos==="D")?S.fpos:"";
 const posSel=v=>plSel("f-pos",T("Position","Pelipaikka"),[["",T("Alla positioner","Kaikki pelipaikat")],["F",FD_PL().F],["D",FD_PL().D]],v);
 /* Serielistan: positionen från seriens spelarlista (getplayers RoleAbbrv: H, P, KP, MV) */
 const hasSerFD=s=>S.adv&&(s.tpSeries||[]).filter(r=>r.r).length>=(s.tpSeries||[]).length/2&&(s.tpSeries||[]).length>0;
+/* ---------- Jämnåriga och genombrott (karriärregistret) ----------
+   Det nattliga jobbet räknar jämförelsegrupper (säsong + nivå + födelseår, + position där serielistan
+   anger den, minst 30 spelare med minst 5 matcher) och genombrott (percentilen för poäng per match har
+   stigit minst 30 mer än väntat för spelare med samma nivåbyte och liknande percentil förra säsongen,
+   och är minst 70). Registret har inga namn: namnen till genombrotten hämtas från tulospalvelu när
+   listan visas och sparas inte. Födelsedatum sparas aldrig, bara kvartalet. */
+const Q_L=()=>[null,T("jan–mar","tammi–maalis"),T("apr–jun","huhti–kesä"),T("jul–sep","heinä–syys"),T("okt–dec","loka–joulu")];
+const qTxt=q=>q>=1&&q<=4?T(`${["1:a","2:a","3:e","4:e"][q-1]} kvartalet (${Q_L()[q]})`,`${q}. neljännes (${Q_L()[q]})`):"";
+const pBar=v=>`<span class="pbar" aria-hidden="true"><i style="width:${Math.max(2,v)}%"></i></span>`;
+const posTxt=p=>p==="F"?FD_PL().F.toLowerCase():p==="D"?FD_PL().D.toLowerCase():"";
+/* Gruppens beskrivning: "födda 2012, forwards" eller "hela nivån" */
+function groupTxt(x){
+  if(x.ck==="lv")return T("hela nivån","koko taso");
+  return T("födda ","syntyneet ")+x.yob+(x.ck==="pos"?", "+posTxt(x.pos):"");
+}
+function pctCard(x){
+  if(!S.adv)return "";
+  const c=SC[x.id]&&SC[x.id].car;
+  if(!c||!c.reg)return "";
+  const L=c.pct||[];
+  const born=c.y?T("Född ","Syntynyt ")+c.y+(c.q?", "+qTxt(c.q):""):"";
+  if(!L.length)return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag()}</h2><p class="note" style="margin:0">${T("Ingen jämförelse ännu. Den räknas för säsonger med minst 5 matcher som utespelare på en nivå där minst 30 jämnåriga har statistik i registret.","Ei vertailua vielä. Se lasketaan kausille, joilla on vähintään 5 ottelua kenttäpelaajana tasolla, jolla rekisterissä on tilastot vähintään 30 ikätoverilta.")}${born?"<br>"+esc(born):""}</p></div>`;
+  const prev=new Map();L.forEach(r=>{const o=prev.get(r.season);if(!o||r.gp>o.gp)prev.set(r.season,r)});
+  const trend=r=>{const o=prev.get(r.season-1);if(!o||prev.get(r.season)!==r)return "";const d=r.p-o.p;return d?`<small class="${d>0?"up":"dn"}">${d>0?"▲":"▼"} ${Math.abs(d)}</small>`:""};
+  const rows=L.map(r=>`<tr><td class="nw">${seasonTxt(r.season)}</td><td><b>${esc(r.lv)}</b><br><small class="mu">${esc(groupTxt(r))} · ${r.n} ${T("spelare","pelaajaa")}</small></td><td>${r.gp}</td><td class="b nw">${pBar(r.p)}${r.p} ${trend(r)}</td><td>${r.pg??"–"}</td><td>${r.pa??"–"}</td></tr>`).join("");
+  return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag()}</h2>
+    <table class="pt car pct"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Nivå och grupp","Taso ja ryhmä")}</th><th>${T("M","O")}</th><th>${T("Poäng/match","Pisteet/ottelu")}</th><th>${T("Mål/m","M/o")}</th><th>${T("Ass/m","S/o")}</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note">${T("Percentil: hur stor del av gruppen som har färre poäng (mål, assist) per match (50 = mitten, 90 = bland de 10 % bästa). Gruppen är samma säsong och nivå, samma födelseår och samma position där förbundet anger den (annars hela årskullen eller hela nivån), minst 5 matcher, utan målvakter. Säsonger på flera nivåer visas per nivå.","Persentiili: kuinka suurella osalla ryhmästä on vähemmän pisteitä (maaleja, syöttöjä) per ottelu (50 = keskikohta, 90 = parhaan 10 %:n joukossa). Ryhmä on sama kausi ja taso, sama syntymävuosi ja sama pelipaikka, kun liitto ilmoittaa sen (muuten koko ikäluokka tai koko taso), vähintään 5 ottelua, ei maalivahteja. Usealla tasolla pelatut kaudet näytetään tasoittain.")}${born?"<br>"+esc(born):""}</p></div>`;
+}
+/* Genombrott: lista per säsong, val av nivå. BRK[season] = {st:"busy"|"ok"|"err", list, at}. Namnen (BRKN)
+   hämtas för raderna som visas: tulospalvelus serielista för spelaren (Workern filtrerar på pid och
+   cachar hela listan), och för serier utan publicerad statistik (U13 under säsongen) lagets trupp. */
+const BRK={},BRKN=new Map(),BRK_SUB=new Map(),BRK_MAX=40;
+const brkSeason=()=>{const now=tpSeasonNow();return [now,now-1].includes(Number(S.brkS))?Number(S.brkS):now};
+async function brkLoad(season){
+  if(BRK[season])return;
+  BRK[season]={st:"busy",list:[]};render(true);
+  try{const d=await tp("breakouts",{season});BRK[season]={st:"ok",list:Array.isArray(d&&d.list)?d.list:[],at:(d&&d.at)||0}}
+  catch(e){BRK[season]={st:e.status===404?"none":"err",list:[],msg:e.message}} /* 404: Workern har inget register */
+  render(true);
+}
+async function brkName(season,r){
+  const [pid,,,,ssid,tid]=r;
+  if(r[14]){
+    let sid=BRK_SUB.get(season+":"+ssid);
+    if(sid===undefined){const ss=await tpRetry("serie/helpers/getsubserie",{season,subSerieId:ssid,teamid:0}).catch(()=>null);sid=Number(ss&&ss.serieId)||0;BRK_SUB.set(season+":"+ssid,sid)}
+    if(!sid)return "";
+    const ro=await tpRetry("helpers/getteamserieroster",{season,teamid:tid,serieId:sid,lang:"fi"});
+    const p=((ro&&ro.Players)||[]).find(q=>Number(q.PlayerID)===pid);
+    return p?tpName(p.FirstName,p.LastName):"";
+  }
+  const d=await tpRetry("helpers/getplayers",{season,subSerieId:ssid,type:0,teamid:tid,nop:9999,pid});
+  const p=((d&&d.Players)||[]).find(q=>Number(q.PlayerID)===pid);
+  return p?tpName(p.FirstName,p.LastName):"";
+}
+async function brkNames(season,rows){
+  const todo=rows.filter(r=>!BRKN.has(r[0]));if(!todo.length)return;
+  todo.forEach(r=>BRKN.set(r[0],null));
+  let k=0;
+  await pool(todo,3,async r=>{
+    let n="";try{n=await brkName(season,r)}catch(e){}
+    BRKN.set(r[0],n||"");
+    if(n)EXT.set(r[0],{id:r[0],n,t:r[6],tid:r[5],season,ssid:r[4],sname:r[1],y:r[2]});
+    if(++k%5===0)render(true);
+  });
+  render(true);
+}
+/* Spelare som appen känner till via genombrotten (scoutsidan behöver namn, lag och serie) */
+const EXT=new Map();
+function brkCard(){
+  if(!S.adv)return "";
+  const season=brkSeason(),B=BRK[season];
+  if(!B)setTimeout(()=>brkLoad(season),0);
+  const now=tpSeasonNow(),sSel=plSel("brk-s",T("Säsong","Kausi"),[now,now-1].map(y=>[String(y),seasonTxt(y)]),String(season));
+  const head=`<div class="sechead"><h3>${T("Genombrott","Läpimurrot")}${advTag()}</h3></div>`;
+  if(B&&B.st==="none")return "";
+  if(!B||B.st==="busy")return head+`<div class="card"><p class="note" style="margin:0">${T("Hämtar från registret…","Haetaan rekisteristä…")}</p></div>`;
+  if(B.st==="err")return head+`<div class="card"><p class="note" style="margin:0">${esc(B.msg||"")}</p><div class="ctrls" style="margin-top:8px">${sSel}</div></div>`;
+  const lvs=[...new Set(B.list.map(r=>r[1]))].sort((a,b)=>a.localeCompare(b,loc(),{numeric:true}));
+  if(!lvs.length)return head+`<div class="card"><p class="note" style="margin:0">${T("Inga genombrott räknade för säsongen ännu. De räknas när registret har två hela säsonger.","Kaudelle ei ole vielä laskettu läpimurtoja. Ne lasketaan, kun rekisterissä on kaksi kokonaista kautta.")}</p><div class="ctrls" style="margin-top:8px">${sSel}</div></div>`;
+  const own=(cur()&&cur().serie)||"",def=lvs.find(l=>own.toLowerCase().startsWith(l.toLowerCase()))||lvs[0];
+  const lv=lvs.includes(S.brkLv)?S.brkLv:def;
+  const L=B.list.filter(r=>r[1]===lv),shown=L.slice(0,BRK_MAX);
+  setTimeout(()=>brkNames(season,shown),0);
+  const row=r=>{
+    const n=BRKN.get(r[0]),nm=n?esc(n):n===""?`<span class="mu">${T("Namnet hittades inte","Nimeä ei löytynyt")}</span>`:`<span class="mu">…</span>`;
+    const sub=[r[6],r[2]?T("f. ","s. ")+r[2]:"",posTxt(r[3]),`${r[7]} ${T("m","o")}, ${r[8]}+${r[9]}`].filter(Boolean).join(" · ");
+    return `<button class="li"${n?` data-a="fp-open" data-id="${esc(r[0])}"`:" disabled"}><div class="lm"><b>${nm}</b><small>${esc(sub)}<br>${T("Förra säsongen","Edellinen kausi")}: ${esc(r[12])}</small></div><div class="brk"><b>${r[11]} → ${r[10]}</b><small>${T("väntat","odotettu")} ${r[13]>=0?"+":""}${r[13]}</small></div></button>`;
+  };
+  return head+`<div class="ctrls">${plSel("brk-lv",T("Nivå","Taso"),lvs.map(l=>[l,l]),lv)}${sSel}</div>
+    ${L.length?`<div class="list">${shown.map(row).join("")}</div>`:""}
+    <p class="note">${T(`${L.length} spelare på nivån${L.length>BRK_MAX?`, de ${BRK_MAX} största visas`:""}. Siffrorna är percentilen för poäng per match bland jämnåriga på samma nivå, förra säsongen → nu. Genombrott = minst 30 mer än väntat (spelare som bytt nivå på samma sätt och låg på liknande nivå förra säsongen) och minst 70 nu, minst 8 matcher båda säsongerna.`,`${L.length} pelaajaa tasolla${L.length>BRK_MAX?`, ${BRK_MAX} suurinta näytetään`:""}. Luvut ovat pisteet per ottelu -persentiili saman tason ikätovereiden joukossa, edellinen kausi → nyt. Läpimurto = vähintään 30 odotettua enemmän (pelaajat, jotka vaihtoivat tasoa samalla tavalla ja olivat samalla tasolla edellisellä kaudella) ja vähintään 70 nyt, vähintään 8 ottelua molempina kausina.`)}</p>`;
+}
 /* ---------- klick och inmatning ---------- */
 document.addEventListener("click",ev=>{
   const el=ev.target.closest("[data-a]");if(!el)return;
@@ -3269,6 +3367,8 @@ document.addEventListener("change",async ev=>{
   if(t.id==="topn"){if(t.value==="all0"){S.top="alla";S.hide=false}else{S.top=t.value;S.hide=true}LS.set("top",S.top);LS.set("hide",S.hide);t.blur();render(true)}
   else if(t.id==="f-pos"){S.fpos=t.value;LS.set("fpos",S.fpos);t.blur();render(true)}
   else if(t.id==="sf-pos"){S.sfpos=t.value;LS.set("sfpos",S.sfpos);t.blur();render(true)}
+  else if(t.id==="brk-lv"){S.brkLv=t.value;LS.set("brklv",S.brkLv);t.blur();render(true)}
+  else if(t.id==="brk-s"){S.brkS=t.value;t.blur();render(true)}
   else if(t.id==="f-sit"){S.fsit=t.value;LS.set("fsit",S.fsit);t.blur();render(true)}
   else if(t.id==="f-type"){S.ftype=t.value;LS.set("ftype",S.ftype);t.blur();render(true)}
   else if(t.id==="f-per"){S.fper=t.value;LS.set("fper",S.fper);t.blur();render(true)}

@@ -19,6 +19,7 @@
 
 import { pathToFileURL } from "node:url";
 import { gameLines, protoGames, gameFp } from "./protocol.mjs";
+import { roleOf, quarterOf, levelTotals, levelSeasons, buildNorms, seasonPct, ppTable, breakouts } from "../proxy/worker.js";
 
 const WORKER = (process.env.WORKER || "https://tulospalvelu-proxy.matti-rantakangas.workers.dev/").replace(/\/*$/, "/");
 const KEY = process.env.INGEST_KEY || "";
@@ -27,11 +28,16 @@ const MAX_ROWS = Number(process.env.MAX_ROWS || 80000);
 const GAMES_PER_POST = 10;
 const SEASONS = Number(process.env.SEASONS || 10);
 const MIN_U = 11, MAX_U = 20; // juniornivåer (U11–U20, N-nivåer för flickor)
+// Registrets format. 2 = position och födelsekvartal i raderna, jämförelsegrupper (norms). De senaste
+// FULL säsongerna hämtas om tills de har formatet och grupperna (tidigare säsonger hoppas över som förut).
+export const REG_V = 2;
+const FULL = Number(process.env.FULL_SEASONS || 3);
 
 export const seasonNow = (d = new Date()) => (d.getUTCMonth() >= 4 ? d.getUTCFullYear() + 1 : d.getUTCFullYear());
 export const junior = name => { const m = String(name || "").match(/^[UN]\s?(\d+)/i); return !!m && +m[1] >= MIN_U && +m[1] <= MAX_U; };
 export const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
-export const compact = players => (players || []).map(p => [p.PlayerID, p.TeamID, p.TeamAbbrv, p.PlayerGames || 0, p.PlayerGoals || 0, p.PlayerAssists || 0, p.PlayerPenaltyMin || 0, Number(p.Yob) || 0]);
+// [pid, tid, lag, matcher, mål, assist, utv.min, födelseår, position F/D/G, födelsekvartal 1–4]. Födelsedatumet sparas aldrig.
+export const compact = players => (players || []).map(p => [p.PlayerID, p.TeamID, p.TeamAbbrv, p.PlayerGames || 0, p.PlayerGoals || 0, p.PlayerAssists || 0, p.PlayerPenaltyMin || 0, Number(p.Yob) || 0, roleOf(p.RoleAbbrv), quarterOf(p.DateOfBirth)]);
 
 const ingestError = status => Object.assign(new Error("Kan inte skriva till registret: " + (
   status === 404 ? "Workern har ingen INGEST_KEY eller ingen databas (Cloudflare: Workern → Settings → Variables and Secrets, namn INGEST_KEY, typ Secret)"
@@ -42,7 +48,7 @@ export async function crawl(opts = {}) {
   const log = opts.log || console.log, now = opts.season || seasonNow(), t0 = Date.now();
   const budget = opts.budgetMs ?? BUDGET_MS, maxRows = opts.maxRows ?? MAX_ROWS, nSeasons = opts.seasons ?? SEASONS;
   const st = { calls: 0, n429: 0, written: 0, gap: opts.gap ?? 1500, last: 0 };
-  const timeUp = () => Date.now() - t0 > budget || st.written >= maxRows;
+  const timeUp = () => Date.now() - t0 > budget, full = () => st.written >= maxRows;
 
   async function get(path, params) {
     for (let i = 0; ; i++) {
@@ -62,6 +68,11 @@ export async function crawl(opts = {}) {
       return r.json();
     }
   }
+  async function getKey(path, params) {
+    const r = await fetchFn(WORKER + path + "?" + new URLSearchParams(params), { headers: { accept: "application/json", "x-ingest-key": KEY || opts.key } });
+    if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+    return r.json();
+  }
   async function post(body) {
     const r = await fetchFn(WORKER + "ingest", { method: "POST", headers: { "content-type": "application/json", "x-ingest-key": KEY || opts.key }, body: JSON.stringify(body) });
     if (!r.ok) throw ingestError(r.status);
@@ -69,7 +80,9 @@ export async function crawl(opts = {}) {
     st.written += j.written || 0;
   }
 
-  for (let season = now; season > now - nSeasons && !timeUp(); season--) {
+  const nFull = opts.full ?? FULL;
+  let later = null; // nästa säsongs percentiler, om genombrotten väntar på den här säsongens
+  for (let season = now; season > now - nSeasons && !timeUp() && !full(); season--) {
     let state;
     if (season === now) {
       // Kontrollera skrivningen innan något hämtas från tulospalvelu (fel nyckel ska inte kosta anrop)
@@ -78,7 +91,9 @@ export async function crawl(opts = {}) {
     }
     try { state = await get("crawl-state", { season }); }
     catch (e) { if (e.status === 404) { log("Registret är inte kopplat till Workern (ingen D1-databas). Inget att göra."); return st; } throw e; }
-    if (season < now && state.season && state.season.done) { log(`Säsong ${season}: klar sedan tidigare`); continue; }
+    const isFull = season > now - nFull;
+    const ready = state.season && state.season.done && (!isFull || (state.season.v >= REG_V && state.norms > 0));
+    if (season < now && ready) { log(`Säsong ${season}: klar sedan tidigare`); later = null; continue; }
     const have = new Map(state.series || []), haveG = new Map(state.games || []);
     // Samma spelarlista i flera delserier (hela nivåns lista, t.ex. U14 Valkoinen 2025–26): raderna
     // skrivs bara för den första, de andra sparas med samma hash utan rader (Workern räknar dem en gång).
@@ -93,7 +108,8 @@ export async function crawl(opts = {}) {
         for (const x of (await get("serie/helpers/getsubseries", { season, levelid: l.LevelID, districtid: d })) || [])
           if (!subs.some(o => o.id === x.subSerieId)) subs.push({ id: x.subSerieId, name: x.subSerieName, level: l.LevelName });
     }
-    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0, dups = 0;
+    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0, dups = 0, held = 0;
+    const mem = [], statSubs = new Set(), hashOf = new Map(); // hela säsongens rader till jämförelsegrupperna
     /* Serie utan spelarstatistik: matcherna ur protokollen. Ger true när alla matcher är sparade. */
     async function fromProtocols(sub) {
       const list = protoGames(await get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }))
@@ -123,18 +139,22 @@ export async function crawl(opts = {}) {
     }
     for (const sub of subs) {
       if (timeUp()) break;
-      if (season < now && have.has(sub.id)) { same++; done++; continue; }
+      if (season < now && !isFull && have.has(sub.id)) { same++; done++; continue; }
       try {
         const d = await get("helpers/getplayers", { season, subSerieId: sub.id, type: 0, teamid: 0, nop: 9999, lang: "fi" });
         const R = compact(d && d.Players);
         if (!R.length) {
+          if (full()) { held++; continue; }
           const r = await fromProtocols(sub);
           if (r === "same") same++; else if (r === "saved") saved++; else fail++;
           if (r !== "partial") done++;
           continue;
         }
         const hash = fnv(JSON.stringify(R));
+        statSubs.add(sub.id); hashOf.set(sub.id, hash);
+        R.forEach(r => mem.push({ pid: r[0], season, ssid: sub.id, tid: r[1], team: r[2], lv: String(sub.level || "").trim(), gp: r[3], g: r[4], a: r[5], u: r[6], yob: r[7], pos: r[8], q: r[9] }));
         if (have.get(sub.id) === hash) { same++; done++; continue; }
+        if (full()) { held++; continue; } // dygnets skrivningar är slut: raderna skrivs nästa natt, grupperna räknas ändå
         const dup = owner.has(hash) && owner.get(hash) !== sub.id;
         await post({ season, ssid: sub.id, name: sub.name, level: sub.level, hash, rows: dup ? [] : R });
         if (!dup) { owner.set(hash, sub.id); rows += R.length; } else dups++;
@@ -145,8 +165,40 @@ export async function crawl(opts = {}) {
       }
     }
     const complete = done === subs.length && levels.length > 0;
-    if (complete) await post({ season, done: 1, n: subs.length });
-    log(`Säsong ${season}: ${levels.length} nivåer, ${subs.length} serier, ${saved} sparade (${rows} rader), ${same} oförändrade, ${fail} fel${complete ? ", klar" : ", fortsätter nästa gång"}` +
+    /* Jämförelsegrupper och genombrott: bara när hela säsongen hämtats (alla serier, inga fel) */
+    let normsOk = false, nb = -1;
+    if (isFull && levels.length > 0 && fail === 0 && done + held === subs.length && !timeUp()) {
+      const at = Date.now();
+      let prot = [];
+      try { prot = ((await getKey("pline-totals", { season })).rows || []).filter(r => !statSubs.has(r[1])); } catch (e) { prot = []; }
+      const all = mem.concat(prot.map(r => ({ pid: r[0], season, ssid: r[1], tid: r[2], team: r[3], gp: r[4], g: r[5], a: r[6], u: r[7], gg: r[8], lv: r[9], yob: 0, src: "p" })));
+      const cnt = new Map();
+      for (const h of hashOf.values()) cnt.set(h, (cnt.get(h) || 0) + 1);
+      const byP = new Map();
+      for (const r of all) { if (!byP.has(r.pid)) byP.set(r.pid, []); byP.get(r.pid).push({ ...r, agg: cnt.get(hashOf.get(r.ssid)) > 1 ? 1 : 0, h: hashOf.get(r.ssid) || "" }); }
+      const flat = [];
+      for (const [pid, L] of byP) {
+        const y = Math.max(0, ...L.map(r => r.yob || 0)); // protokollraderna har inget födelseår
+        levelTotals(L).forEach(r => flat.push({ ...r, pid, yob: r.yob || y }));
+      }
+      const seasons = levelSeasons(flat), norms = buildNorms(seasons), best = seasonPct(seasons, norms), pp = ppTable(best);
+      const ks = Object.keys(norms);
+      for (let i = 0; i < ks.length; i += 40) await post({ season, at, norms: Object.fromEntries(ks.slice(i, i + 40).map(k => [k, norms[k]])) });
+      await post({ season, at, norms: { "~pp": { n: best.size, ...pp } } });
+      let prev = null;
+      try { prev = (await getKey("norms", { season: season - 1, k: "~pp" })).d; } catch (e) { prev = null; }
+      if (prev) { const b = breakouts(best, prev); nb = b.length; await post({ season, at, norms: { "~brk": { n: b.length, list: b } } }); }
+      // Förra varvets säsong (den nyare) väntade på den här säsongens percentiler
+      if (later) { const b = breakouts(later.best, pp); await post({ season: later.season, at: later.at, norms: { "~brk": { n: b.length, list: b } } }); }
+      await post({ season, normsDone: at });
+      later = { season, best, at };
+      normsOk = true;
+      log(`Säsong ${season}: ${ks.length} jämförelsegrupper, ${best.size} spelare med percentil` + (nb >= 0 ? `, ${nb} genombrott` : ""));
+    } else later = null;
+    const doneNow = complete && held === 0 && (!isFull || normsOk);
+    if (doneNow) await post({ season, done: 1, n: subs.length, v: isFull ? REG_V : 1 });
+    log(`Säsong ${season}: ${levels.length} nivåer, ${subs.length} serier, ${saved} sparade (${rows} rader), ${same} oförändrade, ${fail} fel` +
+      (held ? `, ${held} väntar (dygnets skrivningar slut)` : "") + (doneNow ? ", klar" : ", fortsätter nästa gång") +
       (pgames ? `. Ur protokollen: ${pgames} matcher (${plines} rader) i ${pser} serier` : ""));
   }
   log(`Totalt: ${st.calls} anrop, ${st.n429} gånger 429, ${st.written} skrivna rader, ${Math.round((Date.now() - t0) / 60e3)} min`);

@@ -51,7 +51,7 @@ const S={
   ftype:LS.get("ftype","all"),fper:LS.get("fper","all"),fsit:LS.get("fsit",""),view:LS.get("view","lag"),sown:LS.get("sown",false),shot:false,
   mid:LS.get("mid",null),mform:null,ev:null,edit:null,sheet:false,toast:null,confirm:null,pending:false,imp:null,csvText:null,
   link:null,sync:null,conflicts:[],
-  fp:null,fpFrom:null,q:"",car:null,clip:null,clipPer:LS.get("clipper","10"),steam:"",carScope:LS.get("carscope","near"),adv:LS.get("adv",false),fpos:LS.get("fpos",""),sfpos:LS.get("sfpos","")
+  fp:null,fpFrom:null,q:"",car:null,clip:null,clipPer:LS.get("clipper","10"),steam:"",carScope:LS.get("carscope","near"),adv:LS.get("adv",false),fpos:LS.get("fpos",""),brkLv:LS.get("brklv",""),brkS:"",sfpos:LS.get("sfpos","")
 };
 if(!["lista","matcher","spel","data"].includes(S.tab))S.tab="lista";
 const cur=()=>D.seasons.find(s=>s.id===sid);

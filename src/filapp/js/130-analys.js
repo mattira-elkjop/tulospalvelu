@@ -291,3 +291,96 @@ const fpos=()=>hasFD()&&(S.fpos==="F"||S.fpos==="D")?S.fpos:"";
 const posSel=v=>plSel("f-pos",T("Position","Pelipaikka"),[["",T("Alla positioner","Kaikki pelipaikat")],["F",FD_PL().F],["D",FD_PL().D]],v);
 /* Serielistan: positionen från seriens spelarlista (getplayers RoleAbbrv: H, P, KP, MV) */
 const hasSerFD=s=>S.adv&&(s.tpSeries||[]).filter(r=>r.r).length>=(s.tpSeries||[]).length/2&&(s.tpSeries||[]).length>0;
+/* ---------- Jämnåriga och genombrott (karriärregistret) ----------
+   Det nattliga jobbet räknar jämförelsegrupper (säsong + nivå + födelseår, + position där serielistan
+   anger den, minst 30 spelare med minst 5 matcher) och genombrott (percentilen för poäng per match har
+   stigit minst 30 mer än väntat för spelare med samma nivåbyte och liknande percentil förra säsongen,
+   och är minst 70). Registret har inga namn: namnen till genombrotten hämtas från tulospalvelu när
+   listan visas och sparas inte. Födelsedatum sparas aldrig, bara kvartalet. */
+const Q_L=()=>[null,T("jan–mar","tammi–maalis"),T("apr–jun","huhti–kesä"),T("jul–sep","heinä–syys"),T("okt–dec","loka–joulu")];
+const qTxt=q=>q>=1&&q<=4?T(`${["1:a","2:a","3:e","4:e"][q-1]} kvartalet (${Q_L()[q]})`,`${q}. neljännes (${Q_L()[q]})`):"";
+const pBar=v=>`<span class="pbar" aria-hidden="true"><i style="width:${Math.max(2,v)}%"></i></span>`;
+const posTxt=p=>p==="F"?FD_PL().F.toLowerCase():p==="D"?FD_PL().D.toLowerCase():"";
+/* Gruppens beskrivning: "födda 2012, forwards" eller "hela nivån" */
+function groupTxt(x){
+  if(x.ck==="lv")return T("hela nivån","koko taso");
+  return T("födda ","syntyneet ")+x.yob+(x.ck==="pos"?", "+posTxt(x.pos):"");
+}
+function pctCard(x){
+  if(!S.adv)return "";
+  const c=SC[x.id]&&SC[x.id].car;
+  if(!c||!c.reg)return "";
+  const L=c.pct||[];
+  const born=c.y?T("Född ","Syntynyt ")+c.y+(c.q?", "+qTxt(c.q):""):"";
+  if(!L.length)return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag()}</h2><p class="note" style="margin:0">${T("Ingen jämförelse ännu. Den räknas för säsonger med minst 5 matcher som utespelare på en nivå där minst 30 jämnåriga har statistik i registret.","Ei vertailua vielä. Se lasketaan kausille, joilla on vähintään 5 ottelua kenttäpelaajana tasolla, jolla rekisterissä on tilastot vähintään 30 ikätoverilta.")}${born?"<br>"+esc(born):""}</p></div>`;
+  const prev=new Map();L.forEach(r=>{const o=prev.get(r.season);if(!o||r.gp>o.gp)prev.set(r.season,r)});
+  const trend=r=>{const o=prev.get(r.season-1);if(!o||prev.get(r.season)!==r)return "";const d=r.p-o.p;return d?`<small class="${d>0?"up":"dn"}">${d>0?"▲":"▼"} ${Math.abs(d)}</small>`:""};
+  const rows=L.map(r=>`<tr><td class="nw">${seasonTxt(r.season)}</td><td><b>${esc(r.lv)}</b><br><small class="mu">${esc(groupTxt(r))} · ${r.n} ${T("spelare","pelaajaa")}</small></td><td>${r.gp}</td><td class="b nw">${pBar(r.p)}${r.p} ${trend(r)}</td><td>${r.pg??"–"}</td><td>${r.pa??"–"}</td></tr>`).join("");
+  return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag()}</h2>
+    <table class="pt car pct"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Nivå och grupp","Taso ja ryhmä")}</th><th>${T("M","O")}</th><th>${T("Poäng/match","Pisteet/ottelu")}</th><th>${T("Mål/m","M/o")}</th><th>${T("Ass/m","S/o")}</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note">${T("Percentil: hur stor del av gruppen som har färre poäng (mål, assist) per match (50 = mitten, 90 = bland de 10 % bästa). Gruppen är samma säsong och nivå, samma födelseår och samma position där förbundet anger den (annars hela årskullen eller hela nivån), minst 5 matcher, utan målvakter. Säsonger på flera nivåer visas per nivå.","Persentiili: kuinka suurella osalla ryhmästä on vähemmän pisteitä (maaleja, syöttöjä) per ottelu (50 = keskikohta, 90 = parhaan 10 %:n joukossa). Ryhmä on sama kausi ja taso, sama syntymävuosi ja sama pelipaikka, kun liitto ilmoittaa sen (muuten koko ikäluokka tai koko taso), vähintään 5 ottelua, ei maalivahteja. Usealla tasolla pelatut kaudet näytetään tasoittain.")}${born?"<br>"+esc(born):""}</p></div>`;
+}
+/* Genombrott: lista per säsong, val av nivå. BRK[season] = {st:"busy"|"ok"|"err", list, at}. Namnen (BRKN)
+   hämtas för raderna som visas: tulospalvelus serielista för spelaren (Workern filtrerar på pid och
+   cachar hela listan), och för serier utan publicerad statistik (U13 under säsongen) lagets trupp. */
+const BRK={},BRKN=new Map(),BRK_SUB=new Map(),BRK_MAX=40;
+const brkSeason=()=>{const now=tpSeasonNow();return [now,now-1].includes(Number(S.brkS))?Number(S.brkS):now};
+async function brkLoad(season){
+  if(BRK[season])return;
+  BRK[season]={st:"busy",list:[]};render(true);
+  try{const d=await tp("breakouts",{season});BRK[season]={st:"ok",list:Array.isArray(d&&d.list)?d.list:[],at:(d&&d.at)||0}}
+  catch(e){BRK[season]={st:e.status===404?"none":"err",list:[],msg:e.message}} /* 404: Workern har inget register */
+  render(true);
+}
+async function brkName(season,r){
+  const [pid,,,,ssid,tid]=r;
+  if(r[14]){
+    let sid=BRK_SUB.get(season+":"+ssid);
+    if(sid===undefined){const ss=await tpRetry("serie/helpers/getsubserie",{season,subSerieId:ssid,teamid:0}).catch(()=>null);sid=Number(ss&&ss.serieId)||0;BRK_SUB.set(season+":"+ssid,sid)}
+    if(!sid)return "";
+    const ro=await tpRetry("helpers/getteamserieroster",{season,teamid:tid,serieId:sid,lang:"fi"});
+    const p=((ro&&ro.Players)||[]).find(q=>Number(q.PlayerID)===pid);
+    return p?tpName(p.FirstName,p.LastName):"";
+  }
+  const d=await tpRetry("helpers/getplayers",{season,subSerieId:ssid,type:0,teamid:tid,nop:9999,pid});
+  const p=((d&&d.Players)||[]).find(q=>Number(q.PlayerID)===pid);
+  return p?tpName(p.FirstName,p.LastName):"";
+}
+async function brkNames(season,rows){
+  const todo=rows.filter(r=>!BRKN.has(r[0]));if(!todo.length)return;
+  todo.forEach(r=>BRKN.set(r[0],null));
+  let k=0;
+  await pool(todo,3,async r=>{
+    let n="";try{n=await brkName(season,r)}catch(e){}
+    BRKN.set(r[0],n||"");
+    if(n)EXT.set(r[0],{id:r[0],n,t:r[6],tid:r[5],season,ssid:r[4],sname:r[1],y:r[2]});
+    if(++k%5===0)render(true);
+  });
+  render(true);
+}
+/* Spelare som appen känner till via genombrotten (scoutsidan behöver namn, lag och serie) */
+const EXT=new Map();
+function brkCard(){
+  if(!S.adv)return "";
+  const season=brkSeason(),B=BRK[season];
+  if(!B)setTimeout(()=>brkLoad(season),0);
+  const now=tpSeasonNow(),sSel=plSel("brk-s",T("Säsong","Kausi"),[now,now-1].map(y=>[String(y),seasonTxt(y)]),String(season));
+  const head=`<div class="sechead"><h3>${T("Genombrott","Läpimurrot")}${advTag()}</h3></div>`;
+  if(B&&B.st==="none")return "";
+  if(!B||B.st==="busy")return head+`<div class="card"><p class="note" style="margin:0">${T("Hämtar från registret…","Haetaan rekisteristä…")}</p></div>`;
+  if(B.st==="err")return head+`<div class="card"><p class="note" style="margin:0">${esc(B.msg||"")}</p><div class="ctrls" style="margin-top:8px">${sSel}</div></div>`;
+  const lvs=[...new Set(B.list.map(r=>r[1]))].sort((a,b)=>a.localeCompare(b,loc(),{numeric:true}));
+  if(!lvs.length)return head+`<div class="card"><p class="note" style="margin:0">${T("Inga genombrott räknade för säsongen ännu. De räknas när registret har två hela säsonger.","Kaudelle ei ole vielä laskettu läpimurtoja. Ne lasketaan, kun rekisterissä on kaksi kokonaista kautta.")}</p><div class="ctrls" style="margin-top:8px">${sSel}</div></div>`;
+  const own=(cur()&&cur().serie)||"",def=lvs.find(l=>own.toLowerCase().startsWith(l.toLowerCase()))||lvs[0];
+  const lv=lvs.includes(S.brkLv)?S.brkLv:def;
+  const L=B.list.filter(r=>r[1]===lv),shown=L.slice(0,BRK_MAX);
+  setTimeout(()=>brkNames(season,shown),0);
+  const row=r=>{
+    const n=BRKN.get(r[0]),nm=n?esc(n):n===""?`<span class="mu">${T("Namnet hittades inte","Nimeä ei löytynyt")}</span>`:`<span class="mu">…</span>`;
+    const sub=[r[6],r[2]?T("f. ","s. ")+r[2]:"",posTxt(r[3]),`${r[7]} ${T("m","o")}, ${r[8]}+${r[9]}`].filter(Boolean).join(" · ");
+    return `<button class="li"${n?` data-a="fp-open" data-id="${esc(r[0])}"`:" disabled"}><div class="lm"><b>${nm}</b><small>${esc(sub)}<br>${T("Förra säsongen","Edellinen kausi")}: ${esc(r[12])}</small></div><div class="brk"><b>${r[11]} → ${r[10]}</b><small>${T("väntat","odotettu")} ${r[13]>=0?"+":""}${r[13]}</small></div></button>`;
+  };
+  return head+`<div class="ctrls">${plSel("brk-lv",T("Nivå","Taso"),lvs.map(l=>[l,l]),lv)}${sSel}</div>
+    ${L.length?`<div class="list">${shown.map(row).join("")}</div>`:""}
+    <p class="note">${T(`${L.length} spelare på nivån${L.length>BRK_MAX?`, de ${BRK_MAX} största visas`:""}. Siffrorna är percentilen för poäng per match bland jämnåriga på samma nivå, förra säsongen → nu. Genombrott = minst 30 mer än väntat (spelare som bytt nivå på samma sätt och låg på liknande nivå förra säsongen) och minst 70 nu, minst 8 matcher båda säsongerna.`,`${L.length} pelaajaa tasolla${L.length>BRK_MAX?`, ${BRK_MAX} suurinta näytetään`:""}. Luvut ovat pisteet per ottelu -persentiili saman tason ikätovereiden joukossa, edellinen kausi → nyt. Läpimurto = vähintään 30 odotettua enemmän (pelaajat, jotka vaihtoivat tasoa samalla tavalla ja olivat samalla tasolla edellisellä kaudella) ja vähintään 70 nyt, vähintään 8 ottelua molempina kausina.`)}</p>`;
+}

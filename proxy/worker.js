@@ -18,7 +18,9 @@
 // Karriärregistret (valfritt, D1-databas kopplad som DB, se längst ner):
 //   GET  /career?pid=      spelarens alla rader, svarar på under en sekund
 //   GET  /crawl-state?season=  för det nattliga jobbet
+//   GET  /breakouts?season=    genombrott (spelar-ID och siffror, inga namn)
 //   POST /ingest           det nattliga jobbet skriver, kräver hemligheten INGEST_KEY
+//   GET  /norms, /pline-totals  bara för det nattliga jobbet (kräver INGEST_KEY)
 
 const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 
@@ -61,6 +63,8 @@ export default {
     if (path === "ingest" && request.method === "POST") return ingest(env, request, json);
     if (path === "career" && request.method === "GET") return career(env, url, json);
     if (path === "crawl-state" && request.method === "GET") return crawlState(env, url, json);
+    if (path === "breakouts" && request.method === "GET") return breakoutsGet(env, url, json);
+    if ((path === "norms" || path === "pline-totals") && request.method === "GET") return crawlerGet(path, env, url, request, json);
     if (request.method !== "GET" || !ALLOWED.has(path)) return json(JSON.stringify({ error: "not allowed" }), 404);
 
     const ver = url.searchParams.get("v");
@@ -113,7 +117,8 @@ async function onePlayer(target, pid, past, ctx) {
 //
 // Fylls av det nattliga jobbet (scripts/crawl.mjs via GitHub Actions) genom POST /ingest med den
 // hemliga nyckeln INGEST_KEY. Appen läser en spelares alla rader med GET /career?pid=<PlayerID>.
-// Inga namn sparas: bara spelar-ID, säsong, serie, lag (förkortning), födelseår och siffror.
+// Inga namn sparas: bara spelar-ID, säsong, serie, lag (förkortning), födelseår, födelsekvartal (aldrig
+// datumet), position (F/D/G) och siffror.
 //
 // Gratisplanen för D1: 100 000 skrivna rader och 5 miljoner lästa rader per dygn, 500 MB.
 // Tabellen stats har spelar-ID först i primärnyckeln, så en karriär läses utan att söka igenom
@@ -136,14 +141,20 @@ const SCHEMA = [
      PRIMARY KEY (season, gid)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS glines (pid INTEGER NOT NULL, gid INTEGER NOT NULL, season INTEGER, ssid INTEGER, tid INTEGER,
      team TEXT, mv INTEGER, g INTEGER, a INTEGER, u INTEGER, gin INTEGER, gga INTEGER, gsv INTEGER, PRIMARY KEY (pid, gid)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS norms (season INTEGER NOT NULL, k TEXT NOT NULL, n INTEGER, d TEXT, at INTEGER,
+     PRIMARY KEY (season, k)) WITHOUT ROWID`,
 ];
+// Kolumner som lagts till efteråt (version 2 av registret): position (F/D/G) och födelsekvartal (1–4).
+// Födelsedatumet sparas aldrig, bara kvartalet. ALTER ger fel om kolumnen redan finns, därför en i taget.
+const COLUMNS = ["ALTER TABLE stats ADD COLUMN pos TEXT", "ALTER TABLE stats ADD COLUMN q INTEGER", "ALTER TABLE seasons ADD COLUMN v INTEGER"];
 const PER_LINE_STMT = 7; // matchrader per INSERT (13 parametrar per rad)
-const PER_STMT = 9; // rader per INSERT (10 parametrar per rad, D1 tillåter 100 parametrar per fråga)
+const PER_STMT = 8; // rader per INSERT (12 parametrar per rad, D1 tillåter 100 parametrar per fråga)
 
 const schemaReady = new WeakSet();
 async function ensureSchema(db) {
   if (schemaReady.has(db)) return;
   await db.batch(SCHEMA.map(s => db.prepare(s)));
+  for (const c of COLUMNS) { try { await db.prepare(c).run(); } catch (e) { /* finns redan */ } }
   schemaReady.add(db);
 }
 
@@ -165,14 +176,131 @@ export function levelTotals(rows) {
   return [...keep.values(), ...rest].map(({ h, agg, ...x }) => (agg ? { ...x, agg: 1 } : x));
 }
 
+/* ---------- Jämförelse med jämnåriga (percentiler) och genombrott ----------
+   Jämförelsegrupp: samma säsong och nivå (LevelName) och samma födelseår, och samma position (forward
+   eller back) där serielistan anger den (bara de högsta nivåerna). En spelares säsong på en nivå är
+   summan över nivåns delserier (alkusarja, jatkosarja, mitalipelit …). Med i gruppen: minst MIN_GP
+   matcher, inte målvakt. En grupp används när den har minst MIN_N spelare, annars den större gruppen
+   (utan position, sedan hela nivån). Percentil = andelen i gruppen med lägre värde + halva andelen med
+   samma värde (0–100). Värden per match gånger 100, avrundade, så att gruppen och spelaren räknas lika.
+   Genombrott: se breakouts. Analys 2026-12-16 (säsongerna 2024–25 och 2025–26):
+   nivåernas namn byts mellan säsongerna, och en omräkning mellan nivåer hade för stora fel (median 26 %),
+   därför jämförs bara inom gruppen.
+   Används både av det nattliga jobbet (scripts/crawl.mjs, räknar grupperna) och av /career. */
+export const MIN_GP = 5, MIN_N = 30, BRK_GP = 8, BRK_JUMP = 30, BRK_MIN = 70;
+export const roleOf = r => ({ H: "F", P: "D", MV: "G" })[String(r || "").trim().toUpperCase()] || "";
+export const quarterOf = d => { const m = String(d || "").match(/^\d{4}-(\d{2})-/), n = m ? Number(m[1]) : 0; return n >= 1 && n <= 12 ? Math.ceil(n / 3) : 0; };
+
+/* rows: {pid, season, ssid, tid, team, lv, gp, g, a, u, yob, pos, q, src?, gg?} efter levelTotals.
+   Rader ur matchprotokollen (src "p") räknar bara matcherna som utespelare, och spelaren räknas som
+   målvakt (G) om hälften av matcherna var som målvakt. */
+export function levelSeasons(rows) {
+  const M = new Map();
+  for (const r of rows) {
+    const lv = String(r.lv || "").trim();
+    if (!lv) continue;
+    const p = r.src === "p", gp = Math.max(0, (r.gp || 0) - (p ? r.gg || 0 : 0));
+    const pos = p ? ((r.gg || 0) * 2 > (r.gp || 0) ? "G" : "") : r.pos || "";
+    const k = r.pid + "|" + r.season + "|" + lv;
+    let x = M.get(k);
+    if (!x) M.set(k, x = { pid: r.pid, season: r.season, lv, gp: 0, g: 0, a: 0, u: 0, yob: 0, q: 0, pn: {}, best: null, src: "p" });
+    x.gp += gp; x.g += r.g || 0; x.a += r.a || 0; x.u += r.u || 0;
+    if (r.yob > 0) x.yob = r.yob;
+    if (r.q > 0) x.q = r.q;
+    if (pos) x.pn[pos] = (x.pn[pos] || 0) + (r.gp || 0) + 1;
+    if (!p) x.src = "";
+    if (!x.best || gp > x.best.gp) x.best = { gp, ssid: r.ssid, tid: r.tid, team: r.team || "" };
+  }
+  return [...M.values()].map(({ pn, best, ...x }) => {
+    const pos = Object.keys(pn).sort((a, b) => pn[b] - pn[a])[0] || "";
+    return { ...x, pos, ssid: best.ssid, tid: best.tid, team: best.team };
+  });
+}
+export const cohortKeys = x => [x.yob && (x.pos === "F" || x.pos === "D") ? x.lv + "|" + x.yob + "|" + x.pos : "", x.yob ? x.lv + "|" + x.yob + "|" : "", x.lv + "||"].filter(Boolean);
+const per = (n, gp) => Math.round((100 * n) / gp);
+const metrics = x => ({ p: per(x.g + x.a, x.gp), g: per(x.g, x.gp), a: per(x.a, x.gp) });
+const counts = x => x.gp >= MIN_GP && x.pos !== "G";
+/* Grupperna för en säsong: {k: {n, p:[sorterade], g:[…], a:[…]}}, bara grupper med minst MIN_N spelare */
+export function buildNorms(seasons) {
+  const C = new Map();
+  for (const x of seasons) {
+    if (!counts(x)) continue;
+    const m = metrics(x);
+    for (const k of cohortKeys(x)) {
+      let c = C.get(k);
+      if (!c) C.set(k, c = { p: [], g: [], a: [] });
+      c.p.push(m.p); c.g.push(m.g); c.a.push(m.a);
+    }
+  }
+  const out = {}, num = (a, b) => a - b;
+  for (const [k, c] of C) if (c.p.length >= MIN_N) out[k] = { n: c.p.length, p: c.p.sort(num), g: c.g.sort(num), a: c.a.sort(num) };
+  return out;
+}
+export const pctIn = (arr, v) => { let lo = 0, eq = 0; for (const y of arr) { if (y < v) lo++; else if (y === v) eq++; } return arr.length ? Math.round((100 * (lo + eq / 2)) / arr.length) : 0; };
+/* Spelarens percentiler på en nivå, eller null (för få matcher, målvakt, ingen grupp) */
+export function pctFor(x, norms) {
+  if (!counts(x)) return null;
+  const k = cohortKeys(x).find(c => norms[c]);
+  if (!k) return null;
+  const c = norms[k], m = metrics(x);
+  return { ck: k.endsWith("||") ? "lv" : k.endsWith("|") ? "yob" : "pos", n: c.n, p: pctIn(c.p, m.p), g: pctIn(c.g, m.g), a: pctIn(c.a, m.a) };
+}
+/* Varje spelares huvudnivå under säsongen (flest matcher) med percentil: Map pid → {x, p} */
+export function seasonPct(seasons, norms) {
+  const best = new Map();
+  for (const x of seasons) {
+    const p = pctFor(x, norms);
+    if (!p) continue;
+    const o = best.get(x.pid);
+    if (!o || x.gp > o.x.gp) best.set(x.pid, { x, p });
+  }
+  return best;
+}
+/* Kompakt form för nästa säsongs genombrott: {pid: [percentil, matcher, nivå, 1 = jämfört med jämnåriga]} */
+export const ppTable = best => Object.fromEntries([...best].map(([pid, { x, p }]) => [pid, [p.p, x.gp, x.lv, p.ck === "lv" ? 0 : 1]]));
+/* Genombrott. Percentilen ändras av sig själv när spelaren byter nivå (U20 SM-sarja → Mestis gav i
+   median +29, U18 Suomi-sarja → SM-sarja −56) och dras mot mitten (förra percentilen under 25: median +17,
+   över 75: −11; analys 2025 → 2026, 9 170 spelare). Därför jämförs ökningen med den förväntade: medianen
+   för spelare med samma nivåbyte och liknande percentil förra säsongen (fyra steg om 25), annars samma
+   nivåbyte, annars samma byte av åldersklass (U-talet, t.ex. U15 → U13 = två klasser ned) med och utan
+   percentilsteget, annars bara percentilsteget (minst 10 spelare i jämförelsen). Utan åldersklassen
+   hamnade spelare som spelat i en äldre klass förra säsongen och nu spelar i sin egen överst. Genombrott = minst BRK_JUMP över
+   det förväntade och minst BRK_MIN nu (ca 6 % av spelarna med minst BRK_GP matcher båda säsongerna).
+   Ger [pid, nivå, födelseår, position, ssid, tid, lag, matcher, mål, assist, percentil, förra percentilen,
+   förra nivån, förväntad ändring, 1 = räknat ur matchprotokollen], störst ökning över det förväntade först. */
+export function breakouts(best, prev) {
+  const pairs = [];
+  for (const [pid, { x, p }] of best) {
+    const o = prev && prev[pid];
+    // Bara percentiler mot jämnåriga båda säsongerna: en spelare som spelat i en äldre klass jämfördes förra
+    // säsongen med hela nivån (äldre spelare) och får annars ett skenbart genombrott i sin egen årskull.
+    if (o && x.gp >= BRK_GP && o[1] >= BRK_GP && p.ck !== "lv" && o[3] !== 0) pairs.push({ pid: Number(pid), x, p: p.p, o0: o[0], ol: o[2], d: p.p - o[0] });
+  }
+  const step = v => Math.min(3, Math.floor(v / 25)), age = lv => { const m = String(lv || "").match(/^[UN]\s?(\d+)/i); return m ? Number(m[1]) : 0; };
+  const du = z => (age(z.x.lv) && age(z.ol) ? age(z.x.lv) - age(z.ol) : "?");
+  const keys = z => ["t|" + z.ol + ">" + z.x.lv + "|" + step(z.o0), "t|" + z.ol + ">" + z.x.lv, "u|" + du(z) + "|" + step(z.o0), "u|" + du(z), "b|" + step(z.o0)];
+  const G = new Map();
+  pairs.forEach(z => keys(z).forEach(k => { if (!G.has(k)) G.set(k, []); G.get(k).push(z.d); }));
+  const med = L => [...L].sort((a, b) => a - b)[L.length >> 1];
+  const expect = z => { for (const k of keys(z)) { const L = G.get(k); if (L && L.length >= 10) return med(L); } return 0; };
+  const out = [];
+  for (const z of pairs) {
+    const e = expect(z);
+    if (z.p >= BRK_MIN && z.d - e >= BRK_JUMP)
+      out.push([z.pid, z.x.lv, z.x.yob, z.x.pos, z.x.ssid, z.x.tid, z.x.team, z.x.gp, z.x.g, z.x.a, z.p, z.o0, z.ol, e, z.x.src === "p" ? 1 : 0]);
+  }
+  return out.sort((a, b) => b[10] - b[11] - b[13] - (a[10] - a[11] - a[13]) || b[10] - a[10] || a[0] - b[0]);
+}
+
 /* GET /career?pid= : spelarens alla rader och vilka säsonger registret täcker */
 async function career(env, url, json) {
   if (!env || !env.DB) return out(json, { error: "no register" }, 404);
   const pid = Number(url.searchParams.get("pid"));
   if (!Number.isInteger(pid) || pid <= 0) return out(json, { error: "pid" }, 400);
   try {
+    await ensureSchema(env.DB);
     const [r, s] = await env.DB.batch([
-      env.DB.prepare(`SELECT s.season, s.ssid, s.tid, s.team, s.gp, s.g, s.a, s.u, s.yob, r.name AS sn, TRIM(COALESCE(r.level, '')) AS lv,
+      env.DB.prepare(`SELECT s.season, s.ssid, s.tid, s.team, s.gp, s.g, s.a, s.u, s.yob, s.pos, s.q, r.name AS sn, TRIM(COALESCE(r.level, '')) AS lv,
           (COALESCE(r.hash, '') <> '' AND EXISTS (SELECT 1 FROM series o WHERE o.season = r.season AND o.hash = r.hash AND o.ssid <> r.ssid)) AS agg, r.hash AS h
         FROM stats s LEFT JOIN series r ON r.season = s.season AND r.ssid = s.ssid WHERE s.pid = ?`).bind(pid),
       env.DB.prepare("SELECT season, done, n, at FROM seasons"),
@@ -182,16 +310,67 @@ async function career(env, url, json) {
     let p = [];
     try {
       p = (await env.DB.prepare(`SELECT l.season, l.ssid, l.tid, MAX(l.team) AS team, COUNT(*) AS gp, SUM(l.g) AS g, SUM(l.a) AS a,
-          SUM(l.u) AS u, SUM(l.mv) AS gg, SUM(l.gin) AS gpl, SUM(l.gga) AS gga, SUM(l.gsv) AS gsv, MAX(r.name) AS sn
+          SUM(l.u) AS u, SUM(l.mv) AS gg, SUM(l.gin) AS gpl, SUM(l.gga) AS gga, SUM(l.gsv) AS gsv, MAX(r.name) AS sn, MAX(TRIM(COALESCE(r.level, ''))) AS lv
         FROM glines l LEFT JOIN series r ON r.season = l.season AND r.ssid = l.ssid WHERE l.pid = ? GROUP BY l.season, l.ssid, l.tid`).bind(pid).all()).results || [];
     } catch (e) { p = []; }
     const has = new Set(rows.map(x => x.season + ":" + x.ssid));
     p.filter(x => !has.has(x.season + ":" + x.ssid)).forEach(x => rows.push({ ...x, yob: 0, src: "p", gq: 1 }));
-    return json(JSON.stringify({ rows, seasons: s.results || [] }), 200, { "cache-control": "public, max-age=300" });
+    const pct = await playerPct(env.DB, pid, rows);
+    const q = Math.max(0, ...rows.map(x => Number(x.q) || 0));
+    rows.forEach(x => { delete x.pos; delete x.q; });
+    return json(JSON.stringify({ rows, seasons: s.results || [], pct, q }), 200, { "cache-control": "public, max-age=300" });
   } catch (e) {
     // Tabellerna finns inte ännu (inget har matats in)
     return out(json, { rows: [], seasons: [] });
   }
+}
+
+/* Spelarens percentiler per säsong och nivå (grupperna räknas av det nattliga jobbet, tabellen norms).
+   Rader ur protokollen saknar födelseår: födelseåret tas från spelarens andra rader. */
+async function playerPct(db, pid, rows) {
+  const yob = Math.max(0, ...rows.map(x => Number(x.yob) || 0));
+  const L = levelSeasons(rows.map(x => ({ ...x, pid, yob: Number(x.yob) || yob }))).filter(x => x.gp >= MIN_GP && x.pos !== "G");
+  if (!L.length) return [];
+  const want = [...new Set(L.flatMap(x => cohortKeys(x).map(k => x.season + "\t" + k)))].slice(0, 90);
+  let got = [];
+  try {
+    const res = await db.batch(want.map(w => { const [season, k] = w.split("\t"); return db.prepare("SELECT season, k, n, d FROM norms WHERE season = ? AND k = ?").bind(Number(season), k); }));
+    got = res.flatMap(r => r.results || []);
+  } catch (e) { return []; }
+  const N = {};
+  got.forEach(r => { try { (N[r.season] = N[r.season] || {})[r.k] = JSON.parse(r.d); } catch (e) {} });
+  // p, pg, pa = percentil för poäng, mål och assist per match; g och a = spelarens mål och assist
+  return L.map(x => { const p = pctFor(x, N[x.season] || {}); return p && { season: x.season, lv: x.lv, yob: x.yob, pos: x.pos, gp: x.gp, g: x.g, a: x.a, ck: p.ck, n: p.n, p: p.p, pg: p.g, pa: p.a }; })
+    .filter(Boolean).sort((a, b) => b.season - a.season || b.gp - a.gp);
+}
+
+/* GET /breakouts?season= : säsongens genombrott (ingen nyckel, inga namn) */
+async function breakoutsGet(env, url, json) {
+  if (!env || !env.DB) return out(json, { error: "no register" }, 404);
+  const season = Number(url.searchParams.get("season"));
+  if (!Number.isInteger(season)) return out(json, { error: "season" }, 400);
+  try {
+    const r = await env.DB.prepare("SELECT d, at FROM norms WHERE season = ? AND k = '~brk'").bind(season).first();
+    return json(JSON.stringify({ season, at: r ? r.at : 0, list: r ? JSON.parse(r.d).list || [] : [] }), 200, { "cache-control": "public, max-age=900" });
+  } catch (e) { return out(json, { season, at: 0, list: [] }); }
+}
+
+/* Bara för det nattliga jobbet (nyckeln krävs):
+   GET /norms?season=&k=   en rad ur norms (t.ex. ~pp: förra säsongens percentiler till genombrotten)
+   GET /pline-totals?season=  summor per spelare, serie och lag ur matchprotokollen (serier utan statistik) */
+async function crawlerGet(path, env, url, request, json) {
+  if (!env || !env.DB || !env.INGEST_KEY) return out(json, { error: "no register" }, 404);
+  if (request.headers.get("x-ingest-key") !== env.INGEST_KEY) return out(json, { error: "forbidden" }, 403);
+  await ensureSchema(env.DB);
+  const season = Number(url.searchParams.get("season"));
+  if (path === "norms") {
+    const r = await env.DB.prepare("SELECT n, d, at FROM norms WHERE season = ? AND k = ?").bind(season, String(url.searchParams.get("k") || "")).first();
+    return out(json, r ? { n: r.n, d: JSON.parse(r.d), at: r.at } : { d: null });
+  }
+  const r = await env.DB.prepare(`SELECT l.pid, l.ssid, l.tid, MAX(l.team) AS team, COUNT(*) AS gp, SUM(l.g) AS g, SUM(l.a) AS a, SUM(l.u) AS u, SUM(l.mv) AS gg,
+      MAX(TRIM(COALESCE(r.level, ''))) AS lv FROM glines l LEFT JOIN series r ON r.season = l.season AND r.ssid = l.ssid
+      WHERE l.season = ? GROUP BY l.pid, l.ssid, l.tid`).bind(season).all();
+  return out(json, { rows: (r.results || []).map(x => [x.pid, x.ssid, x.tid, x.team, x.gp, x.g, x.a, x.u, x.gg, x.lv]) });
 }
 
 /* GET /crawl-state?season= : vilka serier som redan finns (för det nattliga jobbet) */
@@ -199,16 +378,17 @@ async function crawlState(env, url, json) {
   if (!env || !env.DB) return out(json, { error: "no register" }, 404);
   await ensureSchema(env.DB);
   const season = Number(url.searchParams.get("season"));
-  const [a, b, c] = await env.DB.batch([
+  const [a, b, c, d] = await env.DB.batch([
     env.DB.prepare("SELECT ssid, hash FROM series WHERE season = ?").bind(season),
-    env.DB.prepare("SELECT season, done, n, at FROM seasons WHERE season = ?").bind(season),
+    env.DB.prepare("SELECT season, done, n, at, v FROM seasons WHERE season = ?").bind(season),
     env.DB.prepare("SELECT gid, fp FROM games WHERE season = ?").bind(season),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM norms WHERE season = ?").bind(season),
   ]);
   return out(json, { series: (a.results || []).map(x => [x.ssid, x.hash]), season: (b.results || [])[0] || null,
-    games: (c.results || []).map(x => [x.gid, x.fp]) });
+    games: (c.results || []).map(x => [x.gid, x.fp]), norms: ((d.results || [])[0] || {}).n || 0 });
 }
 
-/* POST /ingest : en serie ({season, ssid, name, level, hash, rows:[[pid,tid,team,gp,g,a,u,yob]]}),
+/* POST /ingest : en serie ({season, ssid, name, level, hash, rows:[[pid,tid,team,gp,g,a,u,yob,pos,q]]}), pos = F/D/G, q = födelsekvartal,
    matcher ur protokollen ({season, ssid, games:[{gid, fp, old, lines:[[pid,tid,team,mv,g,a,u,gin,gga,gsv]]}]})
    eller en färdig säsong ({season, done:1, n}). Kräver headern x-ingest-key. */
 async function ingest(env, request, json) {
@@ -221,13 +401,25 @@ async function ingest(env, request, json) {
   await ensureSchema(env.DB);
   const db = env.DB, now = Date.now();
   if (b.done) {
-    await db.prepare("INSERT OR REPLACE INTO seasons (season, done, n, at) VALUES (?, 1, ?, ?)").bind(season, Number(b.n) || 0, now).run();
+    await db.prepare("INSERT OR REPLACE INTO seasons (season, done, n, at, v) VALUES (?, 1, ?, ?, ?)").bind(season, Number(b.n) || 0, now, Number(b.v) || 1).run();
     return out(json, { ok: true, written: 1 });
+  }
+  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const written = res => { const w = res.reduce((n, r) => n + (r && r.meta && Number.isFinite(r.meta.rows_written) ? r.meta.rows_written : NaN), 0); return Number.isFinite(w) ? w : null; };
+  /* Jämförelsegrupper, percentiler (~pp) och genombrott (~brk): {season, norms:{k:{…}}}. normsDone = jobbets
+     starttid: grupper från tidigare körningar som inte skickats nu tas bort. */
+  if (b.norms && typeof b.norms === "object") {
+    const ks = Object.keys(b.norms).slice(0, 60);
+    const res = ks.length ? await db.batch(ks.map(k => db.prepare("INSERT OR REPLACE INTO norms (season, k, n, d, at) VALUES (?, ?, ?, ?, ?)")
+      .bind(season, String(k).slice(0, 120), Number(b.norms[k] && b.norms[k].n) || 0, JSON.stringify(b.norms[k]), Number(b.at) || now))) : [];
+    return out(json, { ok: true, written: written(res) ?? ks.length });
+  }
+  if (b.normsDone) {
+    const r = await db.prepare("DELETE FROM norms WHERE season = ? AND at < ?").bind(season, Number(b.normsDone)).run();
+    return out(json, { ok: true, written: (r && r.meta && r.meta.rows_written) || 0 });
   }
   const ssid = Number(b.ssid);
   if (!Number.isInteger(ssid) || ssid <= 0) return out(json, { error: "ssid" }, 400);
-  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  const written = res => { const w = res.reduce((n, r) => n + (r && r.meta && Number.isFinite(r.meta.rows_written) ? r.meta.rows_written : NaN), 0); return Number.isFinite(w) ? w : null; };
   if (Array.isArray(b.games)) {
     const stmts = [];
     let n = 0;
@@ -251,14 +443,16 @@ async function ingest(env, request, json) {
   }
   const rows = (Array.isArray(b.rows) ? b.rows : [])
     .filter(r => Array.isArray(r) && Number(r[0]) > 0)
-    .map(r => [num(r[0]), season, ssid, num(r[1]), String(r[2] || "").slice(0, 40), num(r[3]), num(r[4]), num(r[5]), num(r[6]), num(r[7])]);
+    .map(r => [num(r[0]), season, ssid, num(r[1]), String(r[2] || "").slice(0, 40), num(r[3]), num(r[4]), num(r[5]), num(r[6]), num(r[7]),
+      /^[FDG]$/.test(r[8]) ? r[8] : "", Math.min(4, Math.max(0, num(r[9])))]);
   const stmts = [db.prepare("INSERT OR REPLACE INTO series (season, ssid, name, level, n, hash, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(season, ssid, String(b.name || "").slice(0, 120), String(b.level || "").slice(0, 60), rows.length, String(b.hash || ""), now)];
   for (let i = 0; i < rows.length; i += PER_STMT) {
     const part = rows.slice(i, i + PER_STMT);
-    stmts.push(db.prepare("INSERT INTO stats (pid, season, ssid, tid, team, gp, g, a, u, yob) VALUES " + part.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ") +
-      " ON CONFLICT (pid, season, ssid, tid) DO UPDATE SET team = excluded.team, gp = excluded.gp, g = excluded.g, a = excluded.a, u = excluded.u, yob = excluded.yob" +
-      " WHERE stats.gp IS NOT excluded.gp OR stats.g IS NOT excluded.g OR stats.a IS NOT excluded.a OR stats.u IS NOT excluded.u OR stats.team IS NOT excluded.team OR stats.yob IS NOT excluded.yob")
+    stmts.push(db.prepare("INSERT INTO stats (pid, season, ssid, tid, team, gp, g, a, u, yob, pos, q) VALUES " + part.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ") +
+      " ON CONFLICT (pid, season, ssid, tid) DO UPDATE SET team = excluded.team, gp = excluded.gp, g = excluded.g, a = excluded.a, u = excluded.u, yob = excluded.yob, pos = excluded.pos, q = excluded.q" +
+      " WHERE stats.gp IS NOT excluded.gp OR stats.g IS NOT excluded.g OR stats.a IS NOT excluded.a OR stats.u IS NOT excluded.u OR stats.team IS NOT excluded.team OR stats.yob IS NOT excluded.yob" +
+      " OR stats.pos IS NOT excluded.pos OR stats.q IS NOT excluded.q")
       .bind(...part.flat()));
   }
   const res = await db.batch(stmts);
