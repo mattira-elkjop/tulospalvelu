@@ -288,6 +288,19 @@ table.car tr.tot td{font-weight:700;border-top:1px solid var(--line)}
 .ii p:last-child{margin-bottom:0}
 .isrc{margin:10px 2px 0;font-size:13px;color:var(--muted)}
 .isrc span,.ii p span{display:block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+/* Utvisningstyper som kan öppnas, och val av matcher i statistiken */
+table.pt tr.pcat{cursor:pointer}
+table.pt tr.pcat:hover td,table.pt tr.pcat:focus-visible td{background:var(--tint)}
+.chev{display:inline-block;width:14px;color:var(--muted);font-size:11px}
+table.pt tr.psub td{font-size:13px;color:var(--muted);padding-top:4px;padding-bottom:4px;border-bottom:0}
+table.pt tr.psub td:first-child{padding-left:16px}
+.pl.xb{min-height:34px;padding:4px 12px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card);border:1px solid var(--line);color:var(--ink);cursor:pointer}
+.pl.xb.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.xcount{margin:0 0 8px;font-size:14px}
+.list.xl .gm{position:relative;padding-left:16px}
+.list.xl .gm.in{box-shadow:inset 4px 0 0 var(--accent)}
+.list.xl .gm.off{opacity:.4;filter:grayscale(1)}
+.list.xl .gm.off .sc b{text-decoration:line-through}
 .advlink{text-align:center;margin:4px 0 0}
 .pbar{display:inline-block;width:56px;height:6px;border-radius:3px;background:var(--track);vertical-align:middle;margin-right:6px;overflow:hidden}.pbar i{display:block;height:100%;background:var(--accent)}
 .pt.pct td.nw{white-space:nowrap}.pt.pct small.up{color:var(--ok)}.pt.pct small.dn{color:var(--danger)}
@@ -487,6 +500,7 @@ let sid=LS.get("sid",null);
 if(!D.seasons.find(s=>s.id===sid))sid=D.seasons[0]?D.seasons[0].id:null;
 let players=[],toastTimer=null;
 const S={
+  excl:new Set(),exclOpen:false,penX:new Set(),   // bortvalda matcher och öppnade utvisningstyper: bara under besöket, sparas aldrig
   tab:LS.get("tab","lista"),stat:LS.get("stat","pts"),top:LS.get("top","alla"),hide:LS.get("hide",true),
   ftype:LS.get("ftype","all"),fper:LS.get("fper","all"),fsit:LS.get("fsit",""),view:LS.get("view","lag"),sown:LS.get("sown",false),shot:false,
   mid:LS.get("mid",null),mform:null,ev:null,edit:null,sheet:false,toast:null,confirm:null,pending:false,imp:null,csvText:null,
@@ -618,7 +632,7 @@ const typesIn=s=>uniq(s.matches.map(mtype));
 function ftype(){const s=cur();return S.ftype!=="all"&&typesIn(s).includes(S.ftype)?S.ftype:"all"}
 function fMatches(){
   const s=cur(),t=ftype();
-  let ms=s.matches.filter(m=>t==="all"||mtype(m)===t);
+  let ms=s.matches.filter(m=>(t==="all"||mtype(m)===t)&&!S.excl.has(m.id));
   if(S.fper!=="all")ms=ms.filter(played).sort(byDateDesc).slice(0,Number(S.fper));
   return ms;
 }
@@ -633,6 +647,7 @@ function filterLabel(noSit){
   if(!noSit&&fpos())parts.push(FD_PL()[fpos()]);
   if(t!=="all")parts.push(MT()[t][1]);
   if(S.fper!=="all")parts.push(T("senaste "+S.fper+" matcherna","viimeiset "+S.fper+" ottelua"));
+  const nx=exclCount();if(nx)parts.push(T(nx===1?"1 match borträknad":nx+" matcher borträknade",nx===1?"1 ottelu jätetty pois":nx+" ottelua jätetty pois"));
   return parts.join(", ");
 }
 
@@ -788,6 +803,7 @@ function filterCtrls(o){
   if(o.sit&&hasSit(s))out.push(plSel("f-sit",T("Läge","Erikoistilanteet"),[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]],fsit()));
   if(o.sit&&hasFD())out.push(posSel(fpos()));
   if(o.top)out.push(topSel());
+  out.push(exclBtn());
   return `<div class="ctrls">${out.join("")}</div>`;
 }
 /* Målvakter: matcher i mål, vinster, minuter, räddningar, insläppta, räddningsprocent */
@@ -1380,7 +1396,7 @@ function render(force){
   else if(S.tab==="lista")body=viewLista();else if(S.tab==="matcher")body=viewMatches();else if(S.tab==="data")body=viewData();else body=viewPlayers();
   const shot=S.shot&&S.tab==="lista";
   document.body.classList.toggle("shot",shot);
-  $("#app").innerHTML=(shot?"":header())+body+(shot?"":nav())+(S.sheet&&!shot?sheetHtml():"")+(S.img&&!shot?imgSheet():"")+(S.info&&!shot?infoSheet():"")+(S.toast&&!shot?`<div class="toast" role="status"><span>${esc(S.toast.text)}</span>${S.toast.undo?`<button data-a="undo">${T("Ångra","Kumoa")}</button>`:""}</div>`:"");
+  $("#app").innerHTML=(shot?"":header())+body+(shot?"":nav())+(S.sheet&&!shot?sheetHtml():"")+(S.img&&!shot?imgSheet():"")+(S.info&&!shot?infoSheet():"")+(S.exclOpen&&!shot&&cur()?exclSheet():"")+(S.toast&&!shot?`<div class="toast" role="status"><span>${esc(S.toast.text)}</span>${S.toast.undo?`<button data-a="undo">${T("Ångra","Kumoa")}</button>`:""}</div>`:"");
   window.scrollTo(0,y);
 }
 function toast(text,undo){S.toast={text,undo:undo||null};clearTimeout(toastTimer);toastTimer=setTimeout(()=>{S.toast=null;render()},7000)}
@@ -1708,7 +1724,7 @@ function tpImportGame(s,g,rep,sum,added){
       }
     }else if(l.Type==="Penalty"&&l.TeamId===tid){
       const pid=byLog(l.Jersey,l.Name),min=Number(l.PenaltyMinutesNumber)||0;
-      if(pid&&min>0)s.pens.push({id:uid(),mid:m.id,pid,min,ts,c:penCat({en:l.PenaltyReasonsEN,fi:l.PenaltyReasonsFI})});else if(min>0)teamPen++;
+      if(pid&&min>0)s.pens.push({id:uid(),mid:m.id,pid,min,ts,c:penCat({en:l.PenaltyReasonsEN,fi:l.PenaltyReasonsFI}),r:{en:l.PenaltyReasonsEN||"",fi:l.PenaltyReasonsFI||""}});else if(min>0)teamPen++;
     }
   });
   const oppId=home?g.AwayTeam:g.HomeTeam;
@@ -2423,7 +2439,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="fab43ec7b784";
+const APP_V="496ef44f237d";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
@@ -2893,6 +2909,32 @@ function penCat(r){
   for(const [c,re] of PEN_CAT_FI)if(re.test(fi))return c;
   return "ot";
 }
+/* Utvisningens namn i listan (2–5 min, så aldrig straffslag) */
+const penLabel=r=>{const t=penReason(r);return t?t.charAt(0).toUpperCase()+t.slice(1):T("Okänd orsak","Tuntematon syy")};
+/* En typ som rad med pil, och när den är öppnad (S.penX) en rad per orsak under. v = siffror per kolumn,
+   det = Map(orsak → siffror), fmt = hur en siffra visas. På skärmbilder bara öppnade rader, utan pil. */
+function catRows(key,label,v,det,fmt){
+  fmt=fmt||(x=>x);
+  const open=S.penX.has(key),cells=a=>a.map(x=>`<td${a.length===1?' style="text-align:right"':""}>${x?fmt(x):"–"}</td>`).join("");
+  const head=S.shot?`<tr><td>${label}</td>${cells(v)}</tr>`
+    :`<tr class="pcat" data-a="pen-x" data-k="${key}" role="button" tabindex="0" aria-expanded="${open}"><td><span class="chev" aria-hidden="true">${open?"▾":"▸"}</span>${label}</td>${cells(v)}</tr>`;
+  if(!open||!det)return head;
+  const sum=a=>a.reduce((t,x)=>t+x,0);
+  return head+[...det].sort((a,b)=>sum(b[1])-sum(a[1])||a[0].localeCompare(b[0])).map(([lb,x])=>`<tr class="psub"><td>${esc(lb)}</td>${cells(x)}</tr>`).join("");
+}
+/* Orsaken till spelarens utvisningar i matcher som hämtades innan orsaken sparades på utvisningen (x.r):
+   lagets utvisningar i protokollet i samma ordning som de importerades (spelare med nummer, 2 min eller mer).
+   Används bara när antal, längd och typ stämmer för varje utvisning i matchen. */
+function penRsnMap(s,pens){
+  const out=new Map();
+  new Set(pens.filter(x=>!x.r).map(x=>x.mid)).forEach(mid=>{
+    const m=s.matches.find(x=>x.id===mid),x=m&&matchEvents(m);if(!x)return;
+    const ps=s.pens.filter(q=>q.mid===mid).sort((a,b)=>a.ts-b.ts),ev=x.ev.filter(e=>e.k==="u"&&e.s===x.own&&e.min>0&&e.nr>0);
+    if(ps.length!==ev.length||!ps.every((q,i)=>q.min===ev[i].min&&(!q.c||q.c===penCat(ev[i].r))))return;
+    ps.forEach((q,i)=>out.set(q.id,ev[i].r));
+  });
+  return out;
+}
 /* "03:00-00:31" → [180, 31] */
 function ppSecs(x){
   const r=String(x||"").match(/^(\d+):(\d+)\s*-\s*(\d+):(\d+)$/);
@@ -2924,7 +2966,7 @@ const perLen=x=>{
 /* Laget: powerplay-tid och utvisningar per typ och läge */
 function advTeam(ms){
   const s=cur(),cats=Object.fromEntries(PEN_CATS().map(([k])=>[k,[0,0]]));
-  const R={pp:{gp:0,sec:0,secA:0,g:0,ga:0},pen:{gp:0,n:[0,0],big:[0,0],cats,per:[],last2:[0,0],state:{lead:[0,0],tie:[0,0],trail:[0,0]}}};
+  const R={pp:{gp:0,sec:0,secA:0,g:0,ga:0},pen:{gp:0,n:[0,0],big:[0,0],cats,det:{},per:[],last2:[0,0],state:{lead:[0,0],tie:[0,0],trail:[0,0]}}};
   ms.forEach(m=>{
     const x=matchEvents(m);if(!x)return;
     const ps=x.sh.ps||{},ppm=Array.isArray(ps.ppm)?ps.ppm:null;
@@ -2943,7 +2985,8 @@ function advTeam(ms){
       const i=e.s===x.own?0:1;
       if(e.min>=10){R.pen.big[i]++;return}
       if(!(e.min>0))return;
-      R.pen.n[i]++;R.pen.cats[penCat(e.r)][i]++;
+      const c=penCat(e.r);R.pen.n[i]++;R.pen.cats[c][i]++;
+      const det=R.pen.det[c]||(R.pen.det[c]=new Map()),lb=penLabel(e.r),v=det.get(lb)||[0,0];v[i]++;det.set(lb,v);
       const p=Math.min(e.p,4)-1;R.pen.per[p]=R.pen.per[p]||[0,0];R.pen.per[p][i]++;
       if(e.p<=3&&e.t>=e.p*pl-120)R.pen.last2[i]++;
       /* Läget ur det utvisade lagets perspektiv */
@@ -2966,7 +3009,7 @@ function advTeamCards(ms){
   const P=R.pen;
   if(P.gp&&(P.n[0]||P.n[1])){
     const row=(l,v,k,m)=>`<tr><td>${k?infoLbl(k,m,l):l}</td><td>${v[0]}</td><td>${v[1]}</td></tr>`;
-    const cats=PEN_CATS().filter(([k])=>P.cats[k][0]||P.cats[k][1]).map(([k,l])=>row(l,P.cats[k])).join("");
+    const cats=PEN_CATS().filter(([k])=>P.cats[k][0]||P.cats[k][1]).map(([k,l])=>catRows("t:"+k,l,P.cats[k],P.det[k])).join("");
     const pers=P.per.map((v,i)=>v?row(i<3?T("Period ","Erä ")+(i+1):T("Förlängning","Jatkoaika"),v):"").join("");
     cards.push(`<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag("pen")}</h2><table class="pt"><thead><tr><th>${infoLbl("pen","cats",T("Typ","Tyyppi"))}</th><th>${own}</th><th>${opp}</th></tr></thead><tbody>
       ${cats}<tr class="ps"><td colspan="3">${T("Per match","Ottelua kohden")}</td></tr>${row(T("Utvisningar (2–5 min)","Jäähyt (2–5 min)"),[avg(P.n[0],P.gp),avg(P.n[1],P.gp)],"pen","avg")}
@@ -2985,10 +3028,11 @@ function advPlayerCards(p,ms){return [partnerCard(p,ms),advPlayerCard(p,ms)].fil
 function advPlayerCard(p,ms){
   const s=cur(),ids=new Set(ms.map(m=>m.id)),pens=s.pens.filter(x=>x.pid===p.id&&ids.has(x.mid)&&x.min>0&&x.min<10);
   if(!pens.length)return "";
-  const c=Object.fromEntries(PEN_CATS().map(([k])=>[k,0]));pens.forEach(x=>c[x.c||"ot"]++);
+  const c=Object.fromEntries(PEN_CATS().map(([k])=>[k,0])),det={},rs=penRsnMap(s,pens);
+  pens.forEach(x=>{const k=x.c||"ot";c[k]++;const r=x.r||rs.get(x.id),lb=r?penLabel(r):T("Orsaken saknas","Syy puuttuu"),D=det[k]||(det[k]=new Map());D.set(lb,[(D.get(lb)||[0])[0]+1])});
   const known=pens.filter(x=>x.c).length;if(!known)return "";
   return `<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag("pen")}</h2><table class="pt"><tbody>
-    ${PEN_CATS().filter(([k])=>c[k]).map(([k,l])=>`<tr><td>${l}</td><td style="text-align:right"><b>${c[k]}</b> <span class="mu">${fmtPct(c[k]/pens.length)} %</span></td></tr>`).join("")}</tbody></table>
+    ${PEN_CATS().filter(([k])=>c[k]).map(([k,l])=>catRows("p:"+k,l,[c[k]],det[k],v=>`<b>${v}</b> <span class="mu">${fmtPct(v/pens.length)} %</span>`)).join("")}</tbody></table>
     ${known<pens.length?`<p class="note">${T(`Orsaken saknas för ${pens.length-known} utvisningar i äldre matcher. Välj Hämta om hela säsongen under Inställningar så kommer de med.`,`${pens.length-known} jäähyn syy puuttuu vanhemmista otteluista. Ne tulevat mukaan, kun valitset Asetuksista Hae koko kausi uudelleen.`)}</p>`:""}</div>`;
 }
 /* Matchvyn: powerplay-tid per period (rad i periodtabellen) och totalt (rad i Matchen i siffror) */
@@ -3246,6 +3290,26 @@ function brkCard(){
     ${L.length?`<div class="list">${shown.map(row).join("")}</div>`:""}
     <p class="note">${T(`${L.length} spelare på nivån${L.length>BRK_MAX?`, de ${BRK_MAX} största visas`:""}. Siffrorna (t.ex. 45 → 82) är spelarens percentil för poäng per match bland jämnåriga förra säsongen och nu. Väntat = den vanliga förändringen för spelare i samma läge. Tryck på (i) för mer.`,`${L.length} pelaajaa tasolla${L.length>BRK_MAX?`, näytetään ${BRK_MAX} suurinta nousua`:""}. Luvut (esim. 45 → 82) ovat pelaajan pistetahdin persentiili ikätovereiden joukossa edellisellä kaudella ja nyt. Odotettu = tavallinen muutos samassa tilanteessa oleville pelaajille. Lisää tietoa (i)-painikkeesta.`)}</p>`;
 }
+
+/* ---------- välja vilka matcher som räknas ----------
+   Under besöket kan matcher räknas bort ur statistiken (t.ex. en 20–0-match). S.excl sparas aldrig:
+   nästa gång appen öppnas räknas alla matcher igen. Bortvalda matcher syns i rubriken (filterLabel),
+   så att det också står på delade bilder. Gäller allt under Statistik (fMatches), inte Matcher eller tabellen. */
+const exclCount=()=>{const s=cur();return s?s.matches.filter(m=>S.excl.has(m.id)).length:0};
+function exclBtn(){
+  const s=cur();if(S.shot||!s)return "";
+  const all=s.matches.filter(played).length,n=exclCount();if(all<2)return "";
+  return `<button class="pl xb${n?" on":""}" data-a="excl-open">${n?T(`${all-n} av ${all} matcher`,`${all-n}/${all} ottelua`):T("Välj matcher","Valitse ottelut")}</button>`;
+}
+function exclSheet(){
+  const s=cur(),ms=s.matches.filter(played).sort(byDateDesc),n=ms.filter(m=>S.excl.has(m.id)).length;
+  const row=m=>{const off=S.excl.has(m.id);return gameRow(m).replace('class="gm"',`class="gm${off?" off":" in"}"`).replace(`data-a="m-open"`,`data-a="excl-t" aria-pressed="${!off}"`)};
+  return `<div class="scrim" data-a="excl-x"><div class="sheet info" data-a="stay" role="dialog" aria-label="${T("Matcher i statistiken","Tilastoihin lasketut ottelut")}"><div class="ihd"><h2 class="st">${T("Matcher i statistiken","Tilastoihin lasketut ottelut")}</h2><button class="iconbtn" data-a="excl-x" aria-label="${T("Stäng","Sulje")}">${ic("x")}</button></div>
+    <p class="iin">${T("Tryck på en match för att räkna bort den, till exempel en match som slutade 20–0. Tryck igen för att ta med den. Valet gäller bara tills du stänger appen. Nästa gång räknas alla matcher igen.","Napauta ottelua, niin se jätetään pois tilastoista, esimerkiksi 20–0-ottelu. Napauta uudelleen, niin se lasketaan taas mukaan. Valinta on voimassa vain, kunnes suljet sovelluksen. Seuraavalla kerralla kaikki ottelut lasketaan taas.")}</p>
+    <p class="xcount"><b>${ms.length-n}</b> ${T(`av ${ms.length} matcher räknas`,`/ ${ms.length} ottelua lasketaan`)}</p>
+    <div class="list xl">${ms.map(row).join("")}</div>
+    <div class="ctrls" style="margin-top:12px">${n?`<button class="btn" data-a="excl-all">${T("Räkna alla matcher","Laske kaikki ottelut")}</button>`:""}<button class="btn primary" data-a="excl-x">${T("Klar","Valmis")}</button></div></div></div>`;
+}
 /* ---------- förklaringar till siffrorna ----------
    Ett litet (i) i kortets rubrik (infoBtn) och prickat understrukna rader (infoLbl) öppnar en ruta
    nedifrån med vad siffran visar, varifrån den kommer, hur den räknas och vad den kan användas till.
@@ -3427,13 +3491,18 @@ document.addEventListener("click",ev=>{
     case"adv-on":S.adv=true;LS.set("adv",true);toast(T("Avancerad analys är påslagen. Stängs av under Inställningar.","Edistynyt analytiikka on käytössä. Voit poistaa sen Asetuksista."));render(true);break;
     case"info":infoShow(d.k,d.m);break;
     case"info-x":S.info=null;render(true);break;
+    case"pen-x":S.penX.has(d.k)?S.penX.delete(d.k):S.penX.add(d.k);render(true);break;
+    case"excl-open":S.exclOpen=true;render(true);break;
+    case"excl-x":S.exclOpen=false;render(true);break;
+    case"excl-t":S.excl.has(d.id)?S.excl.delete(d.id):S.excl.add(d.id);render(true);break;
+    case"excl-all":S.excl.clear();render(true);break;
     case"up-all":S.allUp=!S.allUp;render(true);break;
     case"up-open":go(()=>{S.up=Number(d.i)});break;
     case"up-back":go(()=>{S.up=null});break;
     case"ics-one":{const g=upcoming()[Number(d.i)];if(g)icsExport([g],`${(s.lag||"match").replace(/\W+/g,"_")}_${g.date}.ics`);break}
     case"ics-all":icsExport(upcoming(),`${(s.lag||"lag").replace(/\W+/g,"_")}_spelschema.ics`);break;
     case"install":if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render(true)})}break;
-    case"tab":go(()=>{S.pid=null;S.mfrom=null;S.fp=null;S.fpFrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.up=null;S.edit=null;S.csvText=null;S.sheet=false;S.info=null});break;
+    case"tab":go(()=>{S.pid=null;S.mfrom=null;S.fp=null;S.fpFrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.up=null;S.edit=null;S.csvText=null;S.sheet=false;S.info=null;S.exclOpen=false});break;
     case"stat":S.stat=d.v;LS.set("stat",S.stat);render(true);break;
     case"view":S.view=d.v;LS.set("view",S.view);render(true);break;
     case"p-open":if(S.shot||S.edit)break;go(()=>{S.pid=d.id});break;
@@ -3617,7 +3686,7 @@ document.addEventListener("change",async ev=>{
 });
 document.addEventListener("focusout",()=>{if(S.pending)setTimeout(()=>{if(S.pending)render()},50)});
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.dataset&&d.dataset.k)OPEN[d.dataset.k]=d.open},true);
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.info){S.info=null;render(true)}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&(S.info||S.exclOpen)){S.info=null;S.exclOpen=false;render(true)}});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){checkUpdate();autoSync()}});
 /* Äldre versioner räknade även inställningar som osparade ändringar: nollställ om ingen egen data finns */
 if(D.changes&&!ownData()){D.changes=0;persist()}

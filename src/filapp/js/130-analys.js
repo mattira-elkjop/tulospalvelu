@@ -32,6 +32,32 @@ function penCat(r){
   for(const [c,re] of PEN_CAT_FI)if(re.test(fi))return c;
   return "ot";
 }
+/* Utvisningens namn i listan (2–5 min, så aldrig straffslag) */
+const penLabel=r=>{const t=penReason(r);return t?t.charAt(0).toUpperCase()+t.slice(1):T("Okänd orsak","Tuntematon syy")};
+/* En typ som rad med pil, och när den är öppnad (S.penX) en rad per orsak under. v = siffror per kolumn,
+   det = Map(orsak → siffror), fmt = hur en siffra visas. På skärmbilder bara öppnade rader, utan pil. */
+function catRows(key,label,v,det,fmt){
+  fmt=fmt||(x=>x);
+  const open=S.penX.has(key),cells=a=>a.map(x=>`<td${a.length===1?' style="text-align:right"':""}>${x?fmt(x):"–"}</td>`).join("");
+  const head=S.shot?`<tr><td>${label}</td>${cells(v)}</tr>`
+    :`<tr class="pcat" data-a="pen-x" data-k="${key}" role="button" tabindex="0" aria-expanded="${open}"><td><span class="chev" aria-hidden="true">${open?"▾":"▸"}</span>${label}</td>${cells(v)}</tr>`;
+  if(!open||!det)return head;
+  const sum=a=>a.reduce((t,x)=>t+x,0);
+  return head+[...det].sort((a,b)=>sum(b[1])-sum(a[1])||a[0].localeCompare(b[0])).map(([lb,x])=>`<tr class="psub"><td>${esc(lb)}</td>${cells(x)}</tr>`).join("");
+}
+/* Orsaken till spelarens utvisningar i matcher som hämtades innan orsaken sparades på utvisningen (x.r):
+   lagets utvisningar i protokollet i samma ordning som de importerades (spelare med nummer, 2 min eller mer).
+   Används bara när antal, längd och typ stämmer för varje utvisning i matchen. */
+function penRsnMap(s,pens){
+  const out=new Map();
+  new Set(pens.filter(x=>!x.r).map(x=>x.mid)).forEach(mid=>{
+    const m=s.matches.find(x=>x.id===mid),x=m&&matchEvents(m);if(!x)return;
+    const ps=s.pens.filter(q=>q.mid===mid).sort((a,b)=>a.ts-b.ts),ev=x.ev.filter(e=>e.k==="u"&&e.s===x.own&&e.min>0&&e.nr>0);
+    if(ps.length!==ev.length||!ps.every((q,i)=>q.min===ev[i].min&&(!q.c||q.c===penCat(ev[i].r))))return;
+    ps.forEach((q,i)=>out.set(q.id,ev[i].r));
+  });
+  return out;
+}
 /* "03:00-00:31" → [180, 31] */
 function ppSecs(x){
   const r=String(x||"").match(/^(\d+):(\d+)\s*-\s*(\d+):(\d+)$/);
@@ -63,7 +89,7 @@ const perLen=x=>{
 /* Laget: powerplay-tid och utvisningar per typ och läge */
 function advTeam(ms){
   const s=cur(),cats=Object.fromEntries(PEN_CATS().map(([k])=>[k,[0,0]]));
-  const R={pp:{gp:0,sec:0,secA:0,g:0,ga:0},pen:{gp:0,n:[0,0],big:[0,0],cats,per:[],last2:[0,0],state:{lead:[0,0],tie:[0,0],trail:[0,0]}}};
+  const R={pp:{gp:0,sec:0,secA:0,g:0,ga:0},pen:{gp:0,n:[0,0],big:[0,0],cats,det:{},per:[],last2:[0,0],state:{lead:[0,0],tie:[0,0],trail:[0,0]}}};
   ms.forEach(m=>{
     const x=matchEvents(m);if(!x)return;
     const ps=x.sh.ps||{},ppm=Array.isArray(ps.ppm)?ps.ppm:null;
@@ -82,7 +108,8 @@ function advTeam(ms){
       const i=e.s===x.own?0:1;
       if(e.min>=10){R.pen.big[i]++;return}
       if(!(e.min>0))return;
-      R.pen.n[i]++;R.pen.cats[penCat(e.r)][i]++;
+      const c=penCat(e.r);R.pen.n[i]++;R.pen.cats[c][i]++;
+      const det=R.pen.det[c]||(R.pen.det[c]=new Map()),lb=penLabel(e.r),v=det.get(lb)||[0,0];v[i]++;det.set(lb,v);
       const p=Math.min(e.p,4)-1;R.pen.per[p]=R.pen.per[p]||[0,0];R.pen.per[p][i]++;
       if(e.p<=3&&e.t>=e.p*pl-120)R.pen.last2[i]++;
       /* Läget ur det utvisade lagets perspektiv */
@@ -105,7 +132,7 @@ function advTeamCards(ms){
   const P=R.pen;
   if(P.gp&&(P.n[0]||P.n[1])){
     const row=(l,v,k,m)=>`<tr><td>${k?infoLbl(k,m,l):l}</td><td>${v[0]}</td><td>${v[1]}</td></tr>`;
-    const cats=PEN_CATS().filter(([k])=>P.cats[k][0]||P.cats[k][1]).map(([k,l])=>row(l,P.cats[k])).join("");
+    const cats=PEN_CATS().filter(([k])=>P.cats[k][0]||P.cats[k][1]).map(([k,l])=>catRows("t:"+k,l,P.cats[k],P.det[k])).join("");
     const pers=P.per.map((v,i)=>v?row(i<3?T("Period ","Erä ")+(i+1):T("Förlängning","Jatkoaika"),v):"").join("");
     cards.push(`<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag("pen")}</h2><table class="pt"><thead><tr><th>${infoLbl("pen","cats",T("Typ","Tyyppi"))}</th><th>${own}</th><th>${opp}</th></tr></thead><tbody>
       ${cats}<tr class="ps"><td colspan="3">${T("Per match","Ottelua kohden")}</td></tr>${row(T("Utvisningar (2–5 min)","Jäähyt (2–5 min)"),[avg(P.n[0],P.gp),avg(P.n[1],P.gp)],"pen","avg")}
@@ -124,10 +151,11 @@ function advPlayerCards(p,ms){return [partnerCard(p,ms),advPlayerCard(p,ms)].fil
 function advPlayerCard(p,ms){
   const s=cur(),ids=new Set(ms.map(m=>m.id)),pens=s.pens.filter(x=>x.pid===p.id&&ids.has(x.mid)&&x.min>0&&x.min<10);
   if(!pens.length)return "";
-  const c=Object.fromEntries(PEN_CATS().map(([k])=>[k,0]));pens.forEach(x=>c[x.c||"ot"]++);
+  const c=Object.fromEntries(PEN_CATS().map(([k])=>[k,0])),det={},rs=penRsnMap(s,pens);
+  pens.forEach(x=>{const k=x.c||"ot";c[k]++;const r=x.r||rs.get(x.id),lb=r?penLabel(r):T("Orsaken saknas","Syy puuttuu"),D=det[k]||(det[k]=new Map());D.set(lb,[(D.get(lb)||[0])[0]+1])});
   const known=pens.filter(x=>x.c).length;if(!known)return "";
   return `<div class="card"><h2>${T("Utvisningar per typ","Jäähyt tyypeittäin")}${advTag("pen")}</h2><table class="pt"><tbody>
-    ${PEN_CATS().filter(([k])=>c[k]).map(([k,l])=>`<tr><td>${l}</td><td style="text-align:right"><b>${c[k]}</b> <span class="mu">${fmtPct(c[k]/pens.length)} %</span></td></tr>`).join("")}</tbody></table>
+    ${PEN_CATS().filter(([k])=>c[k]).map(([k,l])=>catRows("p:"+k,l,[c[k]],det[k],v=>`<b>${v}</b> <span class="mu">${fmtPct(v/pens.length)} %</span>`)).join("")}</tbody></table>
     ${known<pens.length?`<p class="note">${T(`Orsaken saknas för ${pens.length-known} utvisningar i äldre matcher. Välj Hämta om hela säsongen under Inställningar så kommer de med.`,`${pens.length-known} jäähyn syy puuttuu vanhemmista otteluista. Ne tulevat mukaan, kun valitset Asetuksista Hae koko kausi uudelleen.`)}</p>`:""}</div>`;
 }
 /* Matchvyn: powerplay-tid per period (rad i periodtabellen) och totalt (rad i Matchen i siffror) */
@@ -384,4 +412,24 @@ function brkCard(){
   return head+`<div class="ctrls">${plSel("brk-lv",T("Nivå","Taso"),lvs.map(l=>[l,l]),lv)}${sSel}</div>
     ${L.length?`<div class="list">${shown.map(row).join("")}</div>`:""}
     <p class="note">${T(`${L.length} spelare på nivån${L.length>BRK_MAX?`, de ${BRK_MAX} största visas`:""}. Siffrorna (t.ex. 45 → 82) är spelarens percentil för poäng per match bland jämnåriga förra säsongen och nu. Väntat = den vanliga förändringen för spelare i samma läge. Tryck på (i) för mer.`,`${L.length} pelaajaa tasolla${L.length>BRK_MAX?`, näytetään ${BRK_MAX} suurinta nousua`:""}. Luvut (esim. 45 → 82) ovat pelaajan pistetahdin persentiili ikätovereiden joukossa edellisellä kaudella ja nyt. Odotettu = tavallinen muutos samassa tilanteessa oleville pelaajille. Lisää tietoa (i)-painikkeesta.`)}</p>`;
+}
+
+/* ---------- välja vilka matcher som räknas ----------
+   Under besöket kan matcher räknas bort ur statistiken (t.ex. en 20–0-match). S.excl sparas aldrig:
+   nästa gång appen öppnas räknas alla matcher igen. Bortvalda matcher syns i rubriken (filterLabel),
+   så att det också står på delade bilder. Gäller allt under Statistik (fMatches), inte Matcher eller tabellen. */
+const exclCount=()=>{const s=cur();return s?s.matches.filter(m=>S.excl.has(m.id)).length:0};
+function exclBtn(){
+  const s=cur();if(S.shot||!s)return "";
+  const all=s.matches.filter(played).length,n=exclCount();if(all<2)return "";
+  return `<button class="pl xb${n?" on":""}" data-a="excl-open">${n?T(`${all-n} av ${all} matcher`,`${all-n}/${all} ottelua`):T("Välj matcher","Valitse ottelut")}</button>`;
+}
+function exclSheet(){
+  const s=cur(),ms=s.matches.filter(played).sort(byDateDesc),n=ms.filter(m=>S.excl.has(m.id)).length;
+  const row=m=>{const off=S.excl.has(m.id);return gameRow(m).replace('class="gm"',`class="gm${off?" off":" in"}"`).replace(`data-a="m-open"`,`data-a="excl-t" aria-pressed="${!off}"`)};
+  return `<div class="scrim" data-a="excl-x"><div class="sheet info" data-a="stay" role="dialog" aria-label="${T("Matcher i statistiken","Tilastoihin lasketut ottelut")}"><div class="ihd"><h2 class="st">${T("Matcher i statistiken","Tilastoihin lasketut ottelut")}</h2><button class="iconbtn" data-a="excl-x" aria-label="${T("Stäng","Sulje")}">${ic("x")}</button></div>
+    <p class="iin">${T("Tryck på en match för att räkna bort den, till exempel en match som slutade 20–0. Tryck igen för att ta med den. Valet gäller bara tills du stänger appen. Nästa gång räknas alla matcher igen.","Napauta ottelua, niin se jätetään pois tilastoista, esimerkiksi 20–0-ottelu. Napauta uudelleen, niin se lasketaan taas mukaan. Valinta on voimassa vain, kunnes suljet sovelluksen. Seuraavalla kerralla kaikki ottelut lasketaan taas.")}</p>
+    <p class="xcount"><b>${ms.length-n}</b> ${T(`av ${ms.length} matcher räknas`,`/ ${ms.length} ottelua lasketaan`)}</p>
+    <div class="list xl">${ms.map(row).join("")}</div>
+    <div class="ctrls" style="margin-top:12px">${n?`<button class="btn" data-a="excl-all">${T("Räkna alla matcher","Laske kaikki ottelut")}</button>`:""}<button class="btn primary" data-a="excl-x">${T("Klar","Valmis")}</button></div></div></div>`;
 }

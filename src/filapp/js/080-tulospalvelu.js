@@ -166,7 +166,7 @@ function tpImportGame(s,g,rep,sum,added){
       }
     }else if(l.Type==="Penalty"&&l.TeamId===tid){
       const pid=byLog(l.Jersey,l.Name),min=Number(l.PenaltyMinutesNumber)||0;
-      if(pid&&min>0)s.pens.push({id:uid(),mid:m.id,pid,min,ts,c:penCat({en:l.PenaltyReasonsEN,fi:l.PenaltyReasonsFI})});else if(min>0)teamPen++;
+      if(pid&&min>0)s.pens.push({id:uid(),mid:m.id,pid,min,ts,c:penCat({en:l.PenaltyReasonsEN,fi:l.PenaltyReasonsFI}),r:{en:l.PenaltyReasonsEN||"",fi:l.PenaltyReasonsFI||""}});else if(min>0)teamPen++;
     }
   });
   const oppId=home?g.AwayTeam:g.HomeTeam;

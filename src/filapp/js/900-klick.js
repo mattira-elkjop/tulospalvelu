@@ -10,13 +10,18 @@ document.addEventListener("click",ev=>{
     case"adv-on":S.adv=true;LS.set("adv",true);toast(T("Avancerad analys är påslagen. Stängs av under Inställningar.","Edistynyt analytiikka on käytössä. Voit poistaa sen Asetuksista."));render(true);break;
     case"info":infoShow(d.k,d.m);break;
     case"info-x":S.info=null;render(true);break;
+    case"pen-x":S.penX.has(d.k)?S.penX.delete(d.k):S.penX.add(d.k);render(true);break;
+    case"excl-open":S.exclOpen=true;render(true);break;
+    case"excl-x":S.exclOpen=false;render(true);break;
+    case"excl-t":S.excl.has(d.id)?S.excl.delete(d.id):S.excl.add(d.id);render(true);break;
+    case"excl-all":S.excl.clear();render(true);break;
     case"up-all":S.allUp=!S.allUp;render(true);break;
     case"up-open":go(()=>{S.up=Number(d.i)});break;
     case"up-back":go(()=>{S.up=null});break;
     case"ics-one":{const g=upcoming()[Number(d.i)];if(g)icsExport([g],`${(s.lag||"match").replace(/\W+/g,"_")}_${g.date}.ics`);break}
     case"ics-all":icsExport(upcoming(),`${(s.lag||"lag").replace(/\W+/g,"_")}_spelschema.ics`);break;
     case"install":if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render(true)})}break;
-    case"tab":go(()=>{S.pid=null;S.mfrom=null;S.fp=null;S.fpFrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.up=null;S.edit=null;S.csvText=null;S.sheet=false;S.info=null});break;
+    case"tab":go(()=>{S.pid=null;S.mfrom=null;S.fp=null;S.fpFrom=null;if(S.tab===d.v&&d.v==="matcher"){setMid(null);S.ev=null;S.mform=null}if(S.tab!==d.v)S.link=null;S.tab=d.v;LS.set("tab",S.tab);S.shot=false;S.up=null;S.edit=null;S.csvText=null;S.sheet=false;S.info=null;S.exclOpen=false});break;
     case"stat":S.stat=d.v;LS.set("stat",S.stat);render(true);break;
     case"view":S.view=d.v;LS.set("view",S.view);render(true);break;
     case"p-open":if(S.shot||S.edit)break;go(()=>{S.pid=d.id});break;
@@ -200,7 +205,7 @@ document.addEventListener("change",async ev=>{
 });
 document.addEventListener("focusout",()=>{if(S.pending)setTimeout(()=>{if(S.pending)render()},50)});
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.dataset&&d.dataset.k)OPEN[d.dataset.k]=d.open},true);
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.info){S.info=null;render(true)}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&(S.info||S.exclOpen)){S.info=null;S.exclOpen=false;render(true)}});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){checkUpdate();autoSync()}});
 /* Äldre versioner räknade även inställningar som osparade ändringar: nollställ om ingen egen data finns */
 if(D.changes&&!ownData()){D.changes=0;persist()}

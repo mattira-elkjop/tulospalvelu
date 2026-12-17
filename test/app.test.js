@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- linkSave,fiOtt,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
+ linkSave,fiOtt,exclSheet,exclCount,exclBtn,penRsnMap,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -1441,4 +1441,58 @@ test("finska: lagnamn i sammansättning (APV-otteluissa, S-Kiekko Valkoinen -ott
   const A = makeApp(baseData());
   assert.equal(A.fiOtt("APV", "otteluissa"), "APV-otteluissa");
   assert.equal(A.fiOtt("S-Kiekko Valkoinen", "ottelut"), "S-Kiekko Valkoinen -ottelut");
+});
+
+test("utvisningar per typ: tryck på en typ visar orsakerna", async () => {
+  const A = makeApp(advData());
+  await A.tpSync(false);
+  A.S.adv = true; A.S.view = "team";
+  const s = A.cur(), m = matchByGid(A, 1001);
+  assert.deepEqual(plain(s.pens.filter(x => x.mid === m.id)[0].r), { en: "Hooking", fi: "Koukkaaminen" }, "orsaken sparas");
+  let html = A.viewTeam();
+  assert.ok(html.includes('data-a="pen-x"') && html.includes('aria-expanded="false"'));
+  assert.ok(!html.includes('class="psub"'));
+  A.click({ a: "pen-x", k: "t:st" });
+  html = A.viewTeam();
+  assert.ok(html.includes('class="psub"') && html.includes("Slag på skridsko") && html.includes("Hakning"), "orsakerna under Klubba");
+  A.click({ a: "pen-x", k: "t:st" });
+  assert.ok(!A.viewTeam().includes('class="psub"'), "stängs igen");
+  // äldre data utan r: orsaken hittas i protokollet
+  s.pens.forEach(x => delete x.r);
+  const mp = A.penRsnMap(s, s.pens);
+  assert.equal(mp.size, 4, "alla fyra egna utvisningar hittas i protokollet");
+  A.click({ a: "pen-x", k: "t:st" });
+  assert.ok(A.viewTeam().includes("Hakning"), "fungerar utan sparad orsak");
+  A.S.shot = true;
+  assert.ok(!A.viewTeam().includes('data-a="pen-x"'), "ingen knapp på skärmbilden");
+  A.S.shot = false;
+});
+
+test("välj matcher: borträknade matcher bara under besöket och syns i rubriken", async () => {
+  const A = makeApp(baseData());
+  await A.tpSync(false);
+  const all = A.fMatches().length;
+  assert.ok(all >= 2);
+  assert.equal(A.exclCount(), 0);
+  assert.ok(A.exclBtn().includes('data-a="excl-open"'));
+  A.click({ a: "excl-open" });
+  assert.equal(A.S.exclOpen, true);
+  const m = matchByGid(A, 1001);
+  let sh = A.exclSheet();
+  assert.ok(sh.includes("Matcher i statistiken") && sh.includes('data-a="excl-t"') && !sh.includes('data-a="excl-all"'));
+  A.click({ a: "excl-t", id: m.id });
+  assert.equal(A.fMatches().length, all - 1);
+  assert.ok(!A.fMatches().some(x => x.id === m.id));
+  assert.ok(A.filterLabel().includes("1 match borträknad"));
+  assert.ok(A.exclSheet().includes('data-a="excl-all"') && A.exclSheet().includes('class="gm off"'));
+  assert.ok(A.exclBtn().includes(`${all - 1} av ${all}`));
+  assert.ok(![...A.store.entries()].some(([k, v]) => /excl/.test(k + v)), "valet sparas inte");
+  const B = makeApp(baseData(), { storage: Object.fromEntries(A.store) });
+  assert.equal(B.fMatches().length, all, "nästa gång appen öppnas räknas alla matcher");
+  assert.equal(B.exclCount(), 0);
+  A.click({ a: "excl-all" });
+  assert.equal(A.fMatches().length, all);
+  assert.ok(!A.filterLabel().includes("borträknad"));
+  A.click({ a: "excl-x" });
+  assert.equal(A.S.exclOpen, false);
 });

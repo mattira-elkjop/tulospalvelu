@@ -49,6 +49,7 @@ let sid=LS.get("sid",null);
 if(!D.seasons.find(s=>s.id===sid))sid=D.seasons[0]?D.seasons[0].id:null;
 let players=[],toastTimer=null;
 const S={
+  excl:new Set(),exclOpen:false,penX:new Set(),   // bortvalda matcher och öppnade utvisningstyper: bara under besöket, sparas aldrig
   tab:LS.get("tab","lista"),stat:LS.get("stat","pts"),top:LS.get("top","alla"),hide:LS.get("hide",true),
   ftype:LS.get("ftype","all"),fper:LS.get("fper","all"),fsit:LS.get("fsit",""),view:LS.get("view","lag"),sown:LS.get("sown",false),shot:false,
   mid:LS.get("mid",null),mform:null,ev:null,edit:null,sheet:false,toast:null,confirm:null,pending:false,imp:null,csvText:null,

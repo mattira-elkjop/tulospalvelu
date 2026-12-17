@@ -93,6 +93,7 @@ function filterCtrls(o){
   if(o.sit&&hasSit(s))out.push(plSel("f-sit",T("Läge","Erikoistilanteet"),[["",T("Alla lägen","Kaikki tilanteet")],["pp",SITS().pp],["sh",SITS().sh]],fsit()));
   if(o.sit&&hasFD())out.push(posSel(fpos()));
   if(o.top)out.push(topSel());
+  out.push(exclBtn());
   return `<div class="ctrls">${out.join("")}</div>`;
 }
 /* Målvakter: matcher i mål, vinster, minuter, räddningar, insläppta, räddningsprocent */

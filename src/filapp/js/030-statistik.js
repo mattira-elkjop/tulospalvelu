@@ -3,7 +3,7 @@ const typesIn=s=>uniq(s.matches.map(mtype));
 function ftype(){const s=cur();return S.ftype!=="all"&&typesIn(s).includes(S.ftype)?S.ftype:"all"}
 function fMatches(){
   const s=cur(),t=ftype();
-  let ms=s.matches.filter(m=>t==="all"||mtype(m)===t);
+  let ms=s.matches.filter(m=>(t==="all"||mtype(m)===t)&&!S.excl.has(m.id));
   if(S.fper!=="all")ms=ms.filter(played).sort(byDateDesc).slice(0,Number(S.fper));
   return ms;
 }
@@ -18,6 +18,7 @@ function filterLabel(noSit){
   if(!noSit&&fpos())parts.push(FD_PL()[fpos()]);
   if(t!=="all")parts.push(MT()[t][1]);
   if(S.fper!=="all")parts.push(T("senaste "+S.fper+" matcherna","viimeiset "+S.fper+" ottelua"));
+  const nx=exclCount();if(nx)parts.push(T(nx===1?"1 match borträknad":nx+" matcher borträknade",nx===1?"1 ottelu jätetty pois":nx+" ottelua jätetty pois"));
   return parts.join(", ");
 }
 
