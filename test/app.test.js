@@ -879,6 +879,7 @@ test("karriär: registret i Workern används för de säsonger det täcker, rest
     career: q => ({
       rows: [
         { season: now - 1, ssid: 77, tid: 7, team: "Annat lag", gp: 20, g: 9, a: 4, u: 6, yob: now - 14, sn: "U13 lohko 2" },
+        { season: now - 1, ssid: 78, tid: 8, team: "Tredje lag", gp: 5, g: 1, a: 1, u: 0, yob: now - 14, sn: "U14 lohko 1" },
         { season: now - 2, ssid: 66, tid: 7, team: "Annat lag", gp: 18, g: 5, a: 5, u: 0, yob: now - 14, sn: "U12 lohko 1" },
         { season: now - 3, ssid: 55, tid: 7, team: "X", gp: 1, g: 1, a: 1, u: 0, yob: now - 14, sn: "ej klar" },
       ],
@@ -895,10 +896,15 @@ test("karriär: registret i Workern används för de säsonger det täcker, rest
   await A.careerLoad(501);
   const car = A.SC[501].car;
   assert.deepEqual(plain(calls), [String(now)], "bara pågående säsong söks direkt (ålder 12 = now-2 finns i registret)");
-  assert.deepEqual(plain(car.rows.map(r => [r.season, r.ssid, r.g])), [[now, 1, 4], [now - 1, 77, 9], [now - 2, 66, 5]], "ofärdig säsong i registret används inte");
+  assert.deepEqual(plain(car.rows.map(r => [r.season, r.ssid, r.g])), [[now, 1, 4], [now - 1, 77, 9], [now - 1, 78, 1], [now - 2, 66, 5]], "ofärdig säsong i registret används inte");
   assert.equal(car.y, now - 14, "födelseåret från registret");
   assert.equal(car.reg.n, 2);
-  assert.match(A.viewScout(A.scoutInfo(501)), new RegExp("<td>" + (now - 2) + "–" + String(now - 1).slice(2) + "</td>"), "registrets säsong visas i karriären");
+  const h = A.viewScout(A.scoutInfo(501));
+  assert.match(h, new RegExp("<td>" + (now - 2) + "–" + String(now - 1).slice(2) + "</td>"), "registrets säsong visas i karriären");
+  const st = h.match(/<tr class="stot">.*?<\/tr>/g) || [];
+  assert.equal(st.length, 1, "delsumma bara för säsongen med två lag");
+  assert.match(st[0], /<td>25<\/td><td>10<\/td><td>5<\/td><td class="b">15<\/td><td>6<\/td>/, "25 matcher, 10+5, 6 utv.min");
+  assert.match(st[0], /0,60 poäng per match/);
 });
 
 test("karriär: målvaktsstatistik från målvaktslistan (eget ID, spelaren i LinkID), båda rollerna", async () => {
@@ -1333,9 +1339,10 @@ test("jämnåriga och genombrott: bara med avancerad analys, namnen hämtas när
   let h = A.viewScout(x());
   assert.match(h, /Jämfört med jämnåriga/);
   assert.match(h, /födda 2012, forwards · 180 spelare/);
-  assert.match(h, />91 <small class="up">▲ 36<\/small>/, "percentil och ändring mot förra säsongen");
+  assert.match(h, /<b>91<\/b> <small class="up">▲ 36<\/small><br><small class="mu nw">\d,\d\d<\/small>/, "percentil, ändring mot förra säsongen och snittet per match");
   assert.match(h, /2:a kvartalet \(apr–jun\)/);
-  assert.match(h, /<td>88<\/td><td>79<\/td>/, "percentil för mål och assist per match");
+  assert.match(h, /<td><b>88<\/b><br><small class="mu nw">[\d,]+<\/small><\/td><td><b>79<\/b>/, "percentil för mål och assist per match");
+  assert.match(h, /Percentil · per match/);
   assert.doesNotMatch(h, /2012-0\d-/, "inget födelsedatum");
   // Genombrott: nivån som det egna laget spelar på väljs först
   await A.brkLoad(now);

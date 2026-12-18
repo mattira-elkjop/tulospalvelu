@@ -265,6 +265,10 @@ table.car td{vertical-align:top}
 table.car td:nth-child(2){text-align:left}
 table.car small{font-weight:400}
 table.car tr.tot td{font-weight:700;border-top:1px solid var(--line)}
+table.car tr.stot td{font-weight:700;background:var(--band);border-bottom:2px solid var(--line)}
+table.pct th.pcth{text-align:center;border-bottom:1px solid var(--line)}
+table.pct .pbar{width:36px;margin-right:4px}
+table.pct tr.side td{opacity:.75}
 .win{color:var(--ok);font-size:12px;font-weight:600}
 .advt{display:inline-block;vertical-align:2px;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--line);color:var(--muted);font:700 10px var(--font-b);letter-spacing:.04em;text-transform:uppercase}
 /* Förklaringar: (i) i rubriken och prickat understrukna rader öppnar en ruta nedifrån */
@@ -2439,7 +2443,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="496ef44f237d";
+const APP_V="10f1b5f71ac6";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
@@ -2813,14 +2817,17 @@ function careerCard(x){
     const skr=R.filter(r=>!r.only),gkr=R.filter(r=>r.gg>0),mixed=gkr.some(r=>!r.only);
     const sum=(L,f)=>L.reduce((t,r)=>t+(f(r)||0),0);
     const name=r=>`<b>${esc(r.t)}</b><br><small class="mu">${esc(r.sn)}</small>`;
+    /* Delsumma per säsong när spelaren har flera lag eller serier samma säsong (raderna ligger i säsongsordning). */
+    const bySeason=(L,row,subRow)=>L.map((r,i)=>{const last=i===L.length-1||L[i+1].season!==r.season,grp=last?L.filter(q=>q.season===r.season):[];
+      return row(r)+(last&&grp.length>1?subRow(grp,r.season):"")}).join("");
     /* data-src: app = räknat ur appens egna matchprotokoll, p = registrets rader ur protokollen */
     const src=r=>r.own?' data-src="app"':r.src==="p"?' data-src="p"':"";
     const tr=(a,b,r,cls)=>`<tr${cls?` class="${cls}"`:""}${src(r)}><td>${a}</td><td>${b}</td><td>${r.gp}</td><td>${r.g}</td><td>${r.a}</td><td class="b">${r.g+r.a}</td><td>${r.u}</td></tr>`;
     const sk=skr.length?`${gkr.length?`<h3 class="sec">${T("Som utespelare","Kenttäpelaajana")}</h3>`:""}<table class="pt car"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Lag och serie","Joukkue ja sarja")}</th><th>${T("M","O")}</th><th>${T("Mål","M")}</th><th>${T("Ass","S")}</th><th>P</th><th>${T("Utv","RM")}</th></tr></thead><tbody>
-      ${skr.map(r=>tr(seasonTxt(r.season)+(r.gg?" *":""),name(r),{...r,gp:r.sgp})).join("")}${skr.length>1?tr(T("Totalt","Yhteensä"),"",{gp:sum(skr,r=>r.sgp),g:sum(skr,r=>r.g),a:sum(skr,r=>r.a),u:sum(skr,r=>r.u)},"tot"):""}</tbody></table>`:"";
+      ${bySeason(skr,r=>tr(seasonTxt(r.season)+(r.gg?" *":""),name(r),{...r,gp:r.sgp}),(L,s)=>{const gp=sum(L,r=>r.sgp),p=sum(L,r=>r.g+r.a);return tr("",`<b>${T("Totalt","Yhteensä")} ${seasonTxt(s)}</b>${gp?`<br><small class="mu">${(p/gp).toFixed(2).replace(".",",")} ${T("poäng per match","pistettä per ottelu")}</small>`:""}`,{gp,g:sum(L,r=>r.g),a:sum(L,r=>r.a),u:sum(L,r=>r.u)},"stot")})}${skr.length>1?tr(T("Totalt","Yhteensä"),"",{gp:sum(skr,r=>r.sgp),g:sum(skr,r=>r.g),a:sum(skr,r=>r.a),u:sum(skr,r=>r.u)},"tot"):""}</tbody></table>`:"";
     const gtr=(a,b,r,cls)=>`<tr${cls?` class="${cls}"`:""}${src(r)}><td>${a}</td><td>${b}</td><td>${r.gg}</td><td>${r.gpl}</td><td>${r.gga}</td><td>${r.gsv}</td><td class="b">${fmtPct(r.gsv+r.gga?r.gsv/(r.gsv+r.gga):-1)}</td><td>${r.only?r.g+r.a:"*"}</td><td>${r.only?r.u:"*"}</td></tr>`;
     const gk=gkr.length?`<h3 class="sec">${T("Som målvakt","Maalivahtina")}</h3><table class="pt car"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${T("Lag och serie","Joukkue ja sarja")}</th><th>${T("M","O")}</th><th>${T("I mål","Maal.")}</th><th>${T("Insl","PM")}</th><th>${T("Rädd","Torj")}</th><th>%</th><th>P</th><th>${T("Utv","RM")}</th></tr></thead><tbody>
-      ${gkr.map(r=>gtr(seasonTxt(r.season),name(r),r)).join("")}${gkr.length>1?gtr(T("Totalt","Yhteensä"),"",{gg:sum(gkr,r=>r.gg),gpl:sum(gkr,r=>r.gpl),gga:sum(gkr,r=>r.gga),gsv:sum(gkr,r=>r.gsv),only:!mixed,g:sum(gkr,r=>r.g),a:sum(gkr,r=>r.a),u:sum(gkr,r=>r.u)},"tot"):""}</tbody></table>
+      ${bySeason(gkr,r=>gtr(seasonTxt(r.season),name(r),r),(L,s)=>gtr("",`<b>${T("Totalt","Yhteensä")} ${seasonTxt(s)}</b>`,{gg:sum(L,r=>r.gg),gpl:sum(L,r=>r.gpl),gga:sum(L,r=>r.gga),gsv:sum(L,r=>r.gsv),only:L.every(r=>r.only),g:sum(L,r=>r.g),a:sum(L,r=>r.a),u:sum(L,r=>r.u)},"stot"))}${gkr.length>1?gtr(T("Totalt","Yhteensä"),"",{gg:sum(gkr,r=>r.gg),gpl:sum(gkr,r=>r.gpl),gga:sum(gkr,r=>r.gga),gsv:sum(gkr,r=>r.gsv),only:!mixed,g:sum(gkr,r=>r.g),a:sum(gkr,r=>r.a),u:sum(gkr,r=>r.u)},"tot"):""}</tbody></table>
       <p class="note">${T("M = uppställd som målvakt · I mål = spelade i mål","O = kokoonpanossa maalivahtina · Maal. = pelasi maalissa")}${mixed?"<br>"+T("* Både utespelare och målvakt i serien. Tulospalvelu delar inte upp mål, assist och utvisningar per roll, så de står bland utespelarstatistiken.","* Sekä kenttäpelaaja että maalivahti sarjassa. Tulospalvelu ei jaa maaleja, syöttöjä ja jäähyjä roolin mukaan, joten ne ovat kenttäpelaajatilastoissa."):""}</p>`:"";
     body=sk+gk;
   }else if(c)body=`<p class="note">${T("Ingen statistik hittades. Förbundet publicerar spelarstatistik först från U13.","Tilastoja ei löytynyt. Liitto julkaisee pelaajatilastot vasta U13:sta alkaen.")}</p>`;
@@ -3221,10 +3228,16 @@ function pctCard(x){
   if(!L.length)return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag("pct")}</h2><p class="note" style="margin:0">${T("Ingen jämförelse ännu. Den kräver minst 5 matcher som utespelare under en säsong i en serie där förbundet publicerar spelarstatistik (U14 och äldre, och U13 efter säsongen).","Vertailua ei vielä ole. Siihen tarvitaan vähintään 5 ottelua kenttäpelaajana yhden kauden aikana sarjassa, jonka pelaajatilastot liitto julkaisee (U14 ja vanhemmat, U13 kauden päätyttyä).")}${bornH}</p></div>`;
   const prev=new Map();L.forEach(r=>{const o=prev.get(r.season);if(!o||r.gp>o.gp)prev.set(r.season,r)});
   const trend=r=>{const o=prev.get(r.season-1);if(!o||prev.get(r.season)!==r)return "";const d=r.p-o.p;return d?`<small class="${d>0?"up":"dn"}">${d>0?"▲":"▼"} ${Math.abs(d)}</small>`:""};
-  const rows=L.map(r=>`<tr><td class="nw">${seasonTxt(r.season)}</td><td><b>${esc(r.lv)}</b><br><small class="mu">${esc(groupTxt(r))} · ${r.n} ${T("spelare","pelaajaa")}</small></td><td>${r.gp}</td><td class="b nw">${pBar(r.p)}${r.p} ${trend(r)}</td><td>${r.pg??"–"}</td><td>${r.pa??"–"}</td></tr>`).join("");
+  /* Under percentilen står snittet per match, så att 98 inte läses som 98 poäng. En nivå där spelaren
+     spelat under hälften så många matcher som på säsongens huvudnivå märks (t.ex. några matcher i ett
+     lägre lag): där blir percentilen ofta hög eller låg av få matcher. */
+  const avg=(v,gp)=>gp?(v/gp).toFixed(2).replace(".",","):"–";
+  const pc=(v,raw,gp,big)=>v==null?"–":`${big?pBar(v):""}<b>${v}</b>${big?" "+big:""}<br><small class="mu nw">${avg(raw,gp)}</small>`;
+  const rows=L.map(r=>{const m=prev.get(r.season),side=m&&m!==r&&r.gp*2<m.gp;
+    return `<tr${side?' class="side"':""}><td class="nw">${seasonTxt(r.season)}</td><td><b>${esc(r.lv)}</b><br><small class="mu">${esc(groupTxt(r))} · ${r.n} ${T("spelare","pelaajaa")}</small>${side?`<br><small class="mu">${T("De flesta matcherna: ","Suurin osa otteluista: ")}${esc(m.lv)}</small>`:""}</td><td>${r.gp}</td><td class="b nw">${pc(r.p,r.g+r.a,r.gp,trend(r)||" ")}</td><td>${pc(r.pg,r.g,r.gp)}</td><td>${pc(r.pa,r.a,r.gp)}</td></tr>`}).join("");
   return `<div class="card"><h2>${T("Jämfört med jämnåriga","Verrattuna ikätovereihin")}${advTag("pct")}</h2>
-    <table class="pt car pct"><thead><tr><th>${T("Säsong","Kausi")}</th><th>${infoLbl("pct","grp",T("Nivå och grupp","Taso ja ryhmä"))}</th><th>${T("M","O")}</th><th>${infoLbl("pct","p",T("Poäng/match","Pisteet/ottelu"))}</th><th>${T("Mål/m","M/o")}</th><th>${T("Ass/m","S/o")}</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="note">${T("Siffrorna är percentiler: 50 = mitt i gruppen, 90 = bättre än 90 % av de jämnåriga. Tryck på (i) för hur gruppen väljs.","Luvut ovat persentiilejä: 50 = ryhmän puolivälissä, 90 = parempi kuin 90 % ikätovereista. (i)-painikkeesta näet, miten vertailuryhmä muodostetaan.")}${bornH}</p></div>`;
+    <table class="pt car pct"><thead><tr><th rowspan="2">${T("Säsong","Kausi")}</th><th rowspan="2">${infoLbl("pct","grp",T("Nivå och grupp","Taso ja ryhmä"))}</th><th rowspan="2">${T("M","O")}</th><th colspan="3" class="pcth">${infoLbl("pct","p",T("Percentil · per match","Persentiili · per ottelu"))}</th></tr><tr><th>${T("Poäng","Pisteet")}</th><th>${T("Mål","Maalit")}</th><th>${T("Ass","Syötöt")}</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note">${T("Den stora siffran är percentilen (50 = mitt i gruppen, 90 = bättre än 90 % av de jämnåriga), den lilla snittet per match. Tryck på (i) för hur gruppen väljs.","Iso luku on persentiili (50 = ryhmän puolivälissä, 90 = parempi kuin 90 % ikätovereista), pieni luku keskiarvo ottelua kohden. (i)-painikkeesta näet, miten vertailuryhmä muodostetaan.")}${bornH}</p></div>`;
 }
 /* Genombrott: lista per säsong, val av nivå. BRK[season] = {st:"busy"|"ok"|"err", list, at}. Namnen (BRKN)
    hämtas för raderna som visas: tulospalvelus serielista för spelaren (Workern filtrerar på pid och
