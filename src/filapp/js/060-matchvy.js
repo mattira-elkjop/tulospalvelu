@@ -225,9 +225,10 @@ function viewPlayers(){
     return `<div class="li${p.hide?" dim":""}"><span class="nr">${esc(p.nr)}</span><div class="lm tap" data-a="p-open" data-id="${esc(p.id)}"><b>${esc(p.name)}${role?` <span class="mu" style="font-weight:500;font-size:13px">· ${role}</span>`:""}</b><small>${line}</small></div><button class="btn small" data-a="pedit" data-id="${esc(p.id)}">${T("Ändra","Muokkaa")}</button></div>`;
   };
   const shown=players.filter(p=>!p.hide),hidden=players.filter(p=>p.hide);
-  return followCard()+brkCard()+`<div class="sechead"><h3>${T("Lagets spelare","Joukkueen pelaajat")}</h3><span class="count">${shown.length}</span></div>`
+  /* Lagets egna spelare först (det man väntar sig under Spelare), sedan följda spelare, sök och genombrott. */
+  return `<div class="sechead"><h3>${T("Lagets spelare","Joukkueen pelaajat")}</h3><span class="count">${shown.length}</span></div>`
     +(shown.length?`<div class="list">${shown.map(row).join("")}</div>`:`<div class="card empty">${linked?T("Inga spelare ännu. Truppen hämtas med ↻ uppe till höger.","Ei pelaajia vielä. Joukkue haetaan painamalla ↻ oikealla ylhäällä."):T("Inga spelare ännu.","Ei pelaajia vielä.")}</div>`)
-    +(hidden.length?`<div class="sechead"><h3>${T("Dolda i listorna","Piilotettu listoilta")}</h3><span class="count">${hidden.length}</span></div><div class="list">${hidden.map(row).join("")}</div>`:"")+add;
+    +(hidden.length?`<div class="sechead"><h3>${T("Dolda i listorna","Piilotettu listoilta")}</h3><span class="count">${hidden.length}</span></div><div class="list">${hidden.map(row).join("")}</div>`:"")+add+followCard()+brkCard();
 }
 function seasonForm(first){
   const s=cur();
