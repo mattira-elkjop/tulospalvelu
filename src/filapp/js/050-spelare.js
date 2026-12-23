@@ -125,8 +125,8 @@ function gameRow(m){
   const r=sc?(sc[0]>sc[1]?"W":sc[0]<sc[1]?"L":"T"):"",rl={W:T("V","V"),T:T("O","T"),L:T("F","H")}[r];
   const ft=m.sheet&&m.sheet.ft,ot=ft===2?T("FL","JA"):ft===3?T("SL","VL"):"";
   const side=(n,us,cls)=>`<div class="t ${cls}${us?" us":""}">${logo(n)}<span>${esc(n)}</span></div>`;
-  const sub=[t!=="serie"?`<span class="tag">${esc(MT()[t][0])}</span>`:"",r?`<span class="res ${r}">${rl}</span>`:"",ot?`<span class="ot">${ot}</span>`:""].filter(Boolean).join(" ");
-  return `<button class="gm" data-a="m-open" data-id="${esc(m.id)}"><div class="gd"><b>${esc(d.d)}</b>${esc(d.w)}</div>${side(x.h,x.home,"h")}<div class="sc"><b>${hs==null?"–":hs}–${as==null?"–":as}</b>${sub?`<small>${sub}</small>`:""}</div>${side(x.a,!x.home,"a")}</button>`;
+  const sub=[t!=="serie"?`<span class="tag">${esc(MT()[t][0])}</span>`:"",m.small?`<span class="tag">${T("Smålag","Pienpeli")}</span>`:"",r?`<span class="res ${r}">${rl}</span>`:"",ot?`<span class="ot">${ot}</span>`:""].filter(Boolean).join(" ");
+  return `<button class="gm" data-a="m-open" data-id="${esc(m.id)}"><div class="gd"><b>${esc(d.d)}</b>${esc(d.w)}</div>${side(x.h,x.home,"h")}<div class="sc"><b>${sc?hs+"–"+as:"–"}</b>${sub?`<small>${sub}</small>`:""}</div>${side(x.a,!x.home,"a")}</button>`;
 }
 function viewMatches(){
   const s=cur();if(!s)return emptyState();
@@ -167,7 +167,7 @@ function viewMatchForm(){
     <label>${T("Insläppta","Päästetyt")}<input class="in" id="mf-ra" type="number" inputmode="numeric" min="0" max="99" value="${esc(f.ra)}"></label></div></div>`}
   <div class="card"><div class="cardhead"><h2>${T("Spelare i matchen","Ottelun pelaajat")}</h2><span class="count">${f.sel.length} ${T("valda","valittu")}</span></div>
     <p class="note" style="margin:0 0 10px">${T("Tryck på alla som spelade.","Napauta kaikkia, jotka pelasivat.")}</p>
-    <div class="rowbtns"><button class="btn small" data-a="mf-all">${T("Välj alla","Valitse kaikki")}</button><button class="btn small" data-a="mf-none">${T("Rensa","Tyhjennä")}</button>${last?`<button class="btn small" data-a="mf-last" data-id="${esc(last.id)}">${T("Samma som förra matchen","Sama kuin edellisessä")}</button>`:""}</div>
+    <div class="rowbtns">${m&&m.small?`<button class="btn small primary" data-a="mf-lu" ${S.lu?"disabled":""}>${S.lu?T("Hämtar…","Haetaan…"):T("Hämta laguppställningen","Hae kokoonpano")}</button>`:""}<button class="btn small" data-a="mf-all">${T("Välj alla","Valitse kaikki")}</button><button class="btn small" data-a="mf-none">${T("Rensa","Tyhjennä")}</button>${last?`<button class="btn small" data-a="mf-last" data-id="${esc(last.id)}">${T("Samma som förra matchen","Sama kuin edellisessä")}</button>`:""}</div>${f.note?`<p class="note info1" role="status" style="margin:0 0 10px"><b>${esc(f.note)}</b></p>`:""}
     <div class="grid">${pick.map(p=>chip(p,{sel:f.sel.includes(p.id),act:"mf-tog"})).join("")}</div></div>
   ${f.sel.length?`<div class="card"><div class="cardhead"><h2>${T("Målvakt i matchen","Maalivahti ottelussa")}</h2><span class="count">${f.gk.filter(id=>f.sel.includes(id)).length} ${T("valda","valittu")}</span></div>
     <p class="note" style="margin:0 0 10px">${T("Tryck på den som stod i mål. Matchen räknas då i målvaktsstatistiken.","Napauta pelaajaa, joka pelasi maalissa. Ottelu lasketaan silloin maalivahtitilastoihin.")}</p>

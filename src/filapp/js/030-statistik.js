@@ -3,7 +3,7 @@ const typesIn=s=>uniq(s.matches.map(mtype));
 function ftype(){const s=cur();return S.ftype!=="all"&&typesIn(s).includes(S.ftype)?S.ftype:"all"}
 function fMatches(){
   const s=cur(),t=ftype();
-  let ms=s.matches.filter(m=>(t==="all"||mtype(m)===t)&&!S.excl.has(m.id));
+  let ms=s.matches.filter(m=>(t==="all"||mtype(m)===t)&&!S.excl.has(m.id)&&!(m.small&&!smallOwn(s,m)));   // smålagsspel räknas när något är ifyllt
   if(S.fper!=="all")ms=ms.filter(played).sort(byDateDesc).slice(0,Number(S.fper));
   return ms;
 }

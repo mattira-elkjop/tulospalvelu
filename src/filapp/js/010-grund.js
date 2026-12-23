@@ -88,7 +88,11 @@ const hasEvents=m=>{const s=cur();return s.goals.some(x=>x.mid===m.id)||s.ga.som
 function score(m){
   const s=cur();
   if(Array.isArray(m.ores))return m.ores;
-  if(hasEvents(m)||locked(m))return [s.goals.filter(x=>x.mid===m.id).length,s.ga.filter(x=>x.mid===m.id).length];
+  if(hasEvents(m)||locked(m)){
+    const n=[s.goals.filter(x=>x.mid===m.id).length,s.ga.filter(x=>x.mid===m.id).length];
+    /* Smålagsspel: ofta läggs bara ett enstaka mål in, så det ifyllda resultatet gäller om målen ryms i det */
+    return m.small&&Array.isArray(m.res)&&n[0]<=m.res[0]&&n[1]<=m.res[1]?m.res:n;
+  }
   return Array.isArray(m.res)?m.res:null;
 }
 const fmtScore=sc=>sc?sc[0]+"–"+sc[1]:"–";

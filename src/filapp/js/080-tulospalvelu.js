@@ -47,7 +47,7 @@ async function ltvGet(path,params){
 /* Hämtas en gång per match. Nyligen spelade matcher, och matcher där hämtningen misslyckades,
    kontrolleras igen efter sex timmar (händelser och sändningar kan komma in i efterhand). */
 function ltvStale(m){
-  if(!m.gid||!m.sheet||!Array.isArray(m.sheet.ev))return false;
+  if(!m.gid||!m.sheet)return false;
   if(!m.ltv||(m.ltv.id&&(m.ltv.v||1)<LTV_V))return true;
   const recent=m.date>=new Date(Date.now()-TP_RECENT_DAYS*864e5).toISOString().slice(0,10);
   return (recent||m.ltv.err)&&Date.now()-(m.ltv.at||0)>LTV_RETRY;
@@ -124,7 +124,7 @@ function tpImportGame(s,g,rep,sum,added){
     [...s.goals,...s.ga].filter(x=>x.mid===m.id&&x.k&&x.ice.length).forEach(x=>keep.set(x.k,x.ice));
     ["goals","ga","pens"].forEach(k=>s[k]=s[k].filter(x=>x.mid!==m.id));
   }else{m={id:uid(),gid:g.GameID,players:[]};s.matches.push(m)}
-  m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=base;m.type="serie";m.fp=tpFp(g);delete m.nores;delete m.res;
+  m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=base;m.type="serie";m.fp=tpFp(g);delete m.nores;delete m.small;delete m.res;
   const roster=((home?sum.HomeTeamGameRoster:sum.AwayTeamGameRoster)||{}).Players||[];
   const jersey=new Map();
   /* Rollen anges per match i laguppställningen (MV = målvakt): samma spelare kan vara målvakt i en
@@ -247,7 +247,7 @@ function tpResultGame(s,g){
   let m=s.matches.find(x=>x.gid===g.GameID);const isNew=!m;
   if(!m){m={id:uid(),gid:g.GameID,players:[]};s.matches.push(m)}
   m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=Date.parse(date+"T"+(g.GameTime||"12:00:00"))||Date.now();m.type="serie";
-  m.nostats=true;delete m.nores;m.ores=home?[Number(g.HomeGoals)||0,Number(g.AwayGoals)||0]:[Number(g.AwayGoals)||0,Number(g.HomeGoals)||0];
+  m.nostats=true;delete m.nores;delete m.small;m.ores=home?[Number(g.HomeGoals)||0,Number(g.AwayGoals)||0]:[Number(g.AwayGoals)||0,Number(g.HomeGoals)||0];
   m.sheet=tpSheetBasic(g,tid);
   return isNew;
 }
@@ -259,6 +259,7 @@ function tpScheduleGame(s,g){
   if(!m){m={id:uid(),gid:g.GameID,players:[]};s.matches.push(m)}
   m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=Date.parse(date+"T"+(g.GameTime||"12:00:00"))||Date.now();m.type="serie";m.nores=true;delete m.nostats;delete m.ores;delete m.box;
   m.sheet=tpSheetBasic(g,tid);
+  if(g.SmallAreaGame&&!g.DeniedResults){m.small=1;m.sheet.small=1;m.sheet.ps=null}else delete m.small;
   return isNew;
 }
 
@@ -294,7 +295,7 @@ async function tpSeriesData(s,all){
 async function tpSync(full,auto,boxId){
   const s=cur();if(!s||!s.tp||S.sync)return;
   S.sync={msg:T("Hämtar spelschemat…","Haetaan otteluohjelmaa…")};render(!auto);
-  const added=[],conf=[];let n=0,pm=false,skipped=0,teamPen=0,errMsg=null,nNew=0,nChk=0,nSched=0,nRes=0,noRep=0,nBox=0;
+  const added=[],conf=[];let n=0,pm=false,skipped=0,teamPen=0,errMsg=null,nNew=0,nChk=0,nSched=0,nRes=0,noRep=0,nBox=0,nSmall=0;
   try{
     const {season,ssid,tid}=s.tp;
     /* Alla lags matcher i serien i samma anrop (teamid=0): behövs för tabellen */
@@ -318,7 +319,7 @@ async function tpSync(full,auto,boxId){
         (r.Players||[]).forEach(p=>tpPlayer(s,{tpid:p.PlayerID,nr:p.JerseyNr,name:tpName(p.FirstName,p.LastName),role:p.RoleAbbrv},added))}catch(e){}
     }
     const now=today();
-    s.tpNext=games.filter(g=>g.GameStatus===0&&normDate(g.GameDate)>=now).map(g=>({gid:g.GameID,date:normDate(g.GameDate),time:String(g.GameTime||"").slice(0,5),opp:g.HomeTeam===tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv,home:g.HomeTeam===tid,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,rink:g.RinkName||""})).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
+    s.tpNext=games.filter(g=>g.GameStatus===0&&normDate(g.GameDate)>=now&&!smallOver(g)).map(g=>({gid:g.GameID,date:normDate(g.GameDate),time:String(g.GameTime||"").slice(0,5),opp:g.HomeTeam===tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv,home:g.HomeTeam===tid,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,rink:g.RinkName||""})).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
     const skip=new Set(s.tpSkip),have=new Set(s.matches.filter(m=>m.gid).map(m=>m.gid));
     const clashWith=g=>s.matches.find(m=>!m.gid&&m.date===normDate(g.GameDate)&&!(m.notGid||[]).includes(g.GameID));
     /* Serier utan resultat: lägg in spelade matcher från schemat */
@@ -330,6 +331,14 @@ async function tpSync(full,auto,boxId){
       const r=reported(g);
       if(!have.has(g.GameID)){const c=clashWith(g);if(c){conf.push(r?{sid:s.id,g,mid:c.id,res:true}:{sid:s.id,g,mid:c.id,nores:true});return}}
       if(r){if(tpResultGame(s,g))nRes++}else if(tpScheduleGame(s,g))nSched++;
+    });
+    /* Smålagsspel som spelats men aldrig avslutats i tulospalvelu (085-u11u12.js) */
+    const smallNow=games.filter(g=>smallOver(g)&&g.GameStatus!==2&&!skip.has(g.GameID)),smallIds=new Set(games.filter(smallOver).map(g=>g.GameID));
+    /* Flyttad eller borttagen ur schemat: tas bort om användaren inte fyllt i något */
+    s.matches=s.matches.filter(m=>!(m.small&&m.gid)||smallIds.has(m.gid)||smallOwn(s,m));
+    smallNow.forEach(g=>{
+      if(!have.has(g.GameID)){const c=clashWith(g);if(c){conf.push({sid:s.id,g,mid:c.id,nores:true});return}}
+      if(tpScheduleGame(s,g))nSmall++;
     });
     /* Serier med slutresultat men utan protokoll (DeniedStats, t.ex. U11–U12) */
     /* Vad förbundet publicerar för serien: full, proto (protokoll men ingen seriestatistik), res, sched */
@@ -381,18 +390,19 @@ async function tpSync(full,auto,boxId){
     }
     s.tpAt=new Date().toISOString();
     if(pm){s.pm=true;s.pmOff=true}
-    const parts=nNew?[T(nNew+" nya matcher",nNew+" uutta ottelua")]:nSched||nRes||nBox?[]:[T("Inga nya matcher","Ei uusia otteluita")];
+    const parts=nNew?[T(nNew+" nya matcher",nNew+" uutta ottelua")]:nSched||nRes||nBox||nSmall?[]:[T("Inga nya matcher","Ei uusia otteluita")];
     if(nChk)parts.push(T(nChk+" kontrollerade",nChk+" tarkistettu"));
     if(nSched)parts.push(T(nSched+" matcher från schemat",nSched+" ottelua otteluohjelmasta"));
     if(nBox)parts.push(T(nBox+" matcher med spelarstatistik",nBox+" ottelua pelaajatilastoineen"));
     if(nRes)parts.push(T(nRes+" matcher med bara slutresultat",nRes+" ottelua, joista vain lopputulos"));
+    if(nSmall)parts.push(T(nSmall+" smålagsspel utan statistik",nSmall+(nSmall===1?" pienpeli ilman tilastoja":" pienpeliä ilman tilastoja")));
     if(noRep)parts.push(T(noRep+" matcher saknar protokoll i tulospalvelu",noRep+" ottelulta puuttuu pöytäkirja tulospalvelussa"));
     if(s.tpLevel==="sched")parts.push(T("förbundet publicerar inga resultat eller protokoll för serien","liitto ei julkaise sarjan tuloksia eikä pöytäkirjoja"));
     if(added.length)parts.push(T(added.length+" nya spelare",added.length+" uutta pelaajaa"));
     if(pm)parts.push(T("+/- hämtades","+/- haettiin"));
     if(skipped)parts.push(T(skipped+" mål utan målskytt hoppades över",skipped+" maalia ilman maalintekijää ohitettiin"));
     if(conf.length)parts.push(T(conf.length+" match(er) behöver ditt val",conf.length+" ottelua odottaa valintaasi"));
-    if(!auto||nNew||nRes||nBox||nSched||conf.length||added.length)toast(parts.join(" · ")+".");
+    if(!auto||nNew||nRes||nBox||nSched||nSmall||conf.length||added.length)toast(parts.join(" · ")+".");
   }catch(e){errMsg=e.message}
   S.conflicts=S.conflicts.filter(c=>c.sid!==s.id).concat(conf);
   S.sync=null;
@@ -423,8 +433,12 @@ function resolveConflict(i,choice){
   toast(T("Sparat.","Tallennettu."));changed(false);
 }
 
-/* Förklaring när förbundet döljer resultat (U10) eller när U11–U12-matcher saknar spelarstatistik */
+/* Förklaring när förbundet döljer resultat (U10) eller när matcher saknar spelarstatistik (U11–U12, smålagsspel) */
 function levelInfo(s,compact){
+  const n=s?s.matches.filter(m=>m.small&&!smallOwn(s,m)).length:0;
+  return levelNote(s,compact)+(n?`<p class="note info1">${T(`${n} smålagsspel (t.ex. 3 mot 3) saknar statistik i tulospalvelu och räknas inte i listorna. Spelare och mål kan ni fylla i under Matcher.`,`${n===1?"Yhdestä":n} pienpelistä (esim. 3 vastaan 3) puuttuvat tilastot tulospalvelussa, ${n===1?"eikä sitä":"eikä niitä"} lasketa listoihin. Pelaajat ja maalit voitte täyttää kohdassa Ottelut.`)}</p>`:"");
+}
+function levelNote(s,compact){
   if(!s||!s.tp||(s.tpLevel!=="sched"&&s.tpLevel!=="res"))return "";
   const own=s.goals.length+s.ga.length+s.pens.length>0;
   if(s.tpLevel==="res"){

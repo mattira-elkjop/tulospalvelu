@@ -129,3 +129,37 @@ function boxToEvents(s,m){
   if(Array.isArray(m.ores))m.res=m.ores.slice();
   delete m.box;delete m.ores;
 }
+
+/* ---------- smålagsspel utan statistik ----------
+   U11–U12-lagen spelar en del matcher på liten plan (SmallAreaGame, t.ex. 3 mot 3). Nästan inga av dem
+   avslutas i tulospalvelu (39 av 1 347 hösten 2026): inga målskyttar, ofta inget resultat. Siffrorna som
+   ibland står där är sällan mål (summan är oftast 2, 3 eller 4), så de används inte. Matchen läggs in
+   som en schemamatch (nores) med m.small=1 när den spelats, och användaren fyller i resten.
+   Den räknas i statistiken först när något är ifyllt. Avslutas den senare i tulospalvelu
+   (GameStatus 2) behandlas den som andra matcher. */
+const smallOwn=(s,m)=>Array.isArray(m.res)||boxOwn(s,m);
+/* Spelad: datumet har passerat, eller matchen började för minst 90 minuter sedan */
+function smallOver(g){
+  if(!g.SmallAreaGame||g.DeniedResults)return false;
+  const d=normDate(g.GameDate),n=today();
+  return d<n||d===n&&Date.parse(d+"T"+(g.GameTime||"23:59:00"))+90*6e4<Date.now();
+}
+/* Knappen "Hämta laguppställningen" i formuläret: tulospalvelu har ofta uppställningen även när
+   matchen saknar resultat. Fyller i spelare och målvakter, inget sparas förrän användaren sparar.
+   Beskedet visas i formuläret (f.note): en toast skulle täcka Spara-knappen. */
+async function lineupFill(){
+  const f=S.mform,s=cur(),m=f&&f.id&&matchOf(f.id);
+  if(!m||!m.gid||!m.sheet||!s.tp||S.lu)return;
+  S.lu=true;f.note="";render(true);let R=null;
+  try{const x=await tp("game/helpers/getsummary",{gameid:m.gid,season:s.tp.season,subSerieId:s.tp.ssid,gamelength:0});R=((x&&x[m.sheet.home?"HomeTeamGameRoster":"AwayTeamGameRoster"])||{}).Players||[]}catch(e){}
+  S.lu=false;
+  if(S.mform!==f||cur()!==s){render();return}
+  if(!R)f.note=T("Kunde inte hämta laguppställningen. Försök igen.","Kokoonpanoa ei voitu hakea. Yritä uudelleen.");
+  else if(!R.length)f.note=T("Tulospalvelu har ingen laguppställning för matchen.","Tulospalvelussa ei ole kokoonpanoa tälle ottelulle.");
+  else{
+    const L=R.map(r=>({r,p:tpPlayer(s,{tpid:r.PersonID,nr:r.JerseyNr,name:tpName(r.FirstName,r.LastName),role:r.RoleAbbrv})})).filter(x=>x.p);
+    f.sel=uniq(L.map(x=>x.p.id));f.gk=uniq(L.filter(x=>x.r.RoleAbbrv==="MV").map(x=>x.p.id));
+    persist();sync();f.note=T(f.sel.length+" spelare ifyllda. Ta bort dem som inte spelade och spara.",f.sel.length+" pelaajaa lisätty. Poista ne, jotka eivät pelanneet, ja tallenna.");
+  }
+  render(true);
+}

@@ -61,6 +61,7 @@ document.addEventListener("click",ev=>{
     /* Målvakter (positionen MV) väljs som målvakt i matchen direkt, och kan ändras */
     case"mf-tog":if(f.sel.includes(d.id)){f.sel=f.sel.filter(x=>x!==d.id);f.gk=f.gk.filter(x=>x!==d.id)}else{f.sel=f.sel.concat(d.id);if((pById(d.id)||{}).pos==="MV")f.gk=uniq(f.gk.concat(d.id))}render(true);break;
     case"mf-all":f.sel=vis().map(p=>p.id);f.gk=uniq([...f.gk,...vis().filter(p=>p.pos==="MV").map(p=>p.id)]);render(true);break;
+    case"mf-lu":lineupFill();break;
     case"mf-none":f.sel=[];f.gk=[];render(true);break;
     case"mf-last":{const m=matchOf(d.id);if(m){f.sel=m.players.filter(id=>pById(id));f.gk=f.sel.filter(id=>roleIn(m,pById(id))==="MV")}render(true);break}
     case"mf-gk":f.gk=f.gk.includes(d.id)?f.gk.filter(x=>x!==d.id):f.gk.concat(d.id);render(true);break;

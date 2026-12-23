@@ -525,6 +525,51 @@ test("U11–U12: siffror som inte stämmer används inte, och egna uppgifter skr
   assert.ok(m.box); assert.equal(stat(A, 5).g, 2);
 });
 
+test("smålagsspel utan statistik: listas, räknas först när något är ifyllt, laguppställning och Leijonat TV", async () => {
+  const d = u12Data();
+  const day = n => { const x = new Date(Date.now() + n * 864e5); return [x.getDate(), x.getMonth() + 1, x.getFullYear()].map(v => String(v).padStart(2, "0")).join("."); };
+  const small = (id, date, o = {}) => game(id, date, { SmallAreaGame: 1, DeniedStats: 1, GameStatus: 0, HomeGoals: 0, AwayGoals: 0, ...o });
+  d.games.push(small(4101, "17.10.2026", { HomeGoals: 2, AwayGoals: 1, PeriodSummary: { PeriodGoals: { Home: [1, 1], Away: [0, 1] } } }), small(4102, "18.10.2026"), small(4103, day(5)));
+  d.ltv.b[4101] = [{ id: 88, extId: "4101", streamStart: "2026-10-17T09:00:00Z" }]; d.ltv.ev[88] = [];
+  d.ltv.b[4102] = [{ id: 89, extId: "4102" }];   // planerad men aldrig startad
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const s = A.cur(), m = matchByGid(A, 4101), m2 = matchByGid(A, 4102);
+  assert.ok(m.small && m.nores && !A.locked(m)); assert.equal(A.score(m), null, "2–1 är inte säkert mål och används inte");
+  assert.ok(!matchByGid(A, 4103), "kommande match läggs inte in"); assert.ok(s.tpNext.some(x => x.gid === 4103));
+  assert.match(A.S.toast.text, /2 smålagsspel utan statistik/);
+  assert.match(A.viewLista(), /<b>1<\/b> matcher · <b>3<\/b> mål/); assert.match(A.viewLista(), /2 smålagsspel \(t\.ex\. 3 mot 3\) saknar/);
+  assert.equal(s.tpTable.rows.reduce((t, r) => t + r.gp, 0), 2, "inte i tabellen");
+  assert.match(A.viewMatches(), /Smålag</); assert.equal(A.ownData(), false);
+  // sändningen: länk bara om den startat
+  A.setMid(m.id); A.viewMatch(m); await new Promise(r => setTimeout(r, 20));
+  assert.match(A.viewMatch(m), /game\/88"[^>]*>Se på Leijonat TV/); assert.match(A.viewMatch(m), /Tulospalvelu har inga målskyttar/);
+  A.viewMatch(m2); await new Promise(r => setTimeout(r, 20));
+  assert.doesNotMatch(A.viewMatch(m2), /Se på Leijonat TV/);
+  // laguppställningen fyller i formuläret, inget räknas förrän det sparas
+  A.click({ a: "mf-edit" }); A.click({ a: "mf-lu" }); await new Promise(r => setTimeout(r, 20));
+  assert.equal(A.S.mform.sel.length, 4); assert.match(A.viewMatches(), /4 spelare ifyllda/); assert.equal(A.S.mform.gk.length, 1); assert.equal(stat(A, 5).gp, 1);
+  A.S.mform.rf = "5"; A.S.mform.ra = "4"; A.click({ a: "mf-save" });
+  A.click({ a: "ev-new", t: "g" }); assert.doesNotMatch(A.viewMatch(m), /Powerplay/);
+  A.click({ a: "ev-pick", id: byNr(A, 7)[0].id }); A.click({ a: "ev-save" });
+  assert.deepEqual([stat(A, 7, A.fMatches()).gp, stat(A, 7, A.fMatches()).g], [2, 1]);
+  assert.deepEqual([...A.score(m)], [5, 4], "ett inlagt mål ändrar inte det ifyllda resultatet");
+  assert.match(A.viewLista(), /1 smålagsspel/); assert.equal(A.ownData(), true);
+  // CSV och ny hämtning: det ifyllda finns kvar
+  const im = A.parseImport(A.toCSV()).seasons[0].matches;
+  assert.deepEqual(plain(im.map(x => !!x.small)), [false, true, true]); assert.ok(im[1].nores && im[1].players.length === 4);
+  await A.tpSync(true);
+  assert.equal(matchByGid(A, 4101).players.length, 4); assert.equal(s.goals.filter(x => x.mid === m.id).length, 1);
+  // flyttad match utan egna uppgifter försvinner, den ifyllda blir kvar
+  d.games.find(g => g.GameID === 4102).GameDate = day(9); d.games.find(g => g.GameID === 4101).GameDate = day(9);
+  await A.tpSync(false);
+  assert.ok(!matchByGid(A, 4102)); assert.ok(matchByGid(A, 4101));
+  // avslutad i efterhand med statistik: används för en match utan egna uppgifter
+  Object.assign(d.games.find(g => g.GameID === 4102), { GameDate: "18.10.2026", GameStatus: 2, HomeGoals: 3, AwayGoals: 1 });
+  await A.tpSync(false);
+  assert.ok(matchByGid(A, 4102).box && !matchByGid(A, 4102).small);
+});
+
 test("serie utan resultat (U10): förklaring i Lista och i hämtningsbeskedet", async () => {
   const d = { games: [game(2001, "05.10.2026", { DeniedResults: 1, GameStatus: 0 })], reports: {}, rosters: {} };
   const A = makeApp(d);

@@ -1,7 +1,7 @@
 /* ---------- händelser i match ---------- */
 function openEditor(t,id,iceOnly){
   const s=cur();
-  if(!id){S.ev={t,id:null,slot:0,pick:[null,null,null],ice:[],pid:null,min:2,sit:""};return}
+  if(!id){S.ev={t,id:null,slot:0,pick:[null,null,null],ice:[],pid:null,min:(matchOf(S.mid)||{}).small?1:2,sit:""};return}
   const x=(t==="g"?s.goals:t==="ga"?s.ga:s.pens).find(y=>y.id===id);if(!x)return;
   S.ev={t,id,slot:0,pick:[x.scorer||null,x.a1||null,x.a2||null],ice:(x.ice||[]).slice(),pid:x.pid||null,min:x.min||2,iceOnly:!!iceOnly,sit:x.pp?"pp":x.sh?"sh":""};
 }

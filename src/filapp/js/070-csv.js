@@ -1,7 +1,7 @@
 /* ---------- CSV ----------
    Kolumnen tp_id betyder: GameID på match-rader, person-ID på spelare-rader och händelse-ID
    (t.ex. Goal_9) på mal/slappt-rader. matchtyp: serie, serie0 (serie utan resultat i tulospalvelu),
-   serie1 (bara slutresultat), serie2 (U11–U12, spelarnas siffror på summa-rader), tr, cup. */
+   serie1 (bara slutresultat), serie3 (smålagsspel utan statistik), serie2 (U11–U12, spelarnas siffror på summa-rader), tr, cup. */
 const CSV_HEAD=["typ","lag","serie","sasong","match","datum","motstandare","nr","namn","pos","assist1_nr","assist2_nr","minuter","spelare_nr","tp_id","matchtyp","resultat","dold"];
 const TP_KEYS=[["tp_season","season"],["tp_serieid","ssid"],["tp_lagid","tid"],["tp_serie","serieId"]];
 const q=v=>{v=v==null?"":String(v);return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
@@ -17,7 +17,7 @@ function toCSV(){
     s.players.slice().sort(nrCmp).forEach(p=>R({typ:"spelare",nr:p.nr,namn:p.name,pos:p.pos||"UP",id:p.tpid,dold:p.hide}));
     const ms=s.matches.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||(a.ts||0)-(b.ts||0));
     const key=new Map(ms.map((m,i)=>[m.id,"m"+(i+1)]));
-    ms.forEach(m=>R({typ:"match",m:key.get(m.id),d:m.date,o:m.opp,l:list(m.players),id:m.gid,mt:mtype(m)==="serie"&&m.nores?"serie0":m.nostats?"serie1":m.box?"serie2":mtype(m),res:Array.isArray(m.ores)?m.ores.join("-"):Array.isArray(m.res)?m.res.join("-"):""}));
+    ms.forEach(m=>R({typ:"match",m:key.get(m.id),d:m.date,o:m.opp,l:list(m.players),id:m.gid,mt:mtype(m)==="serie"&&m.nores?(m.small?"serie3":"serie0"):m.nostats?"serie1":m.box?"serie2":mtype(m),res:Array.isArray(m.ores)?m.ores.join("-"):Array.isArray(m.res)?m.res.join("-"):""}));
     ms.forEach(m=>(m.gk||[]).forEach(q=>R({typ:"malvakt",m:key.get(m.id),d:m.date,o:m.opp,nr:nrOf(q.pid),res:(q.sv==null?"x":q.sv)+"-"+(q.ga||0),min:q.sec==null?"":Math.round(q.sec/6)/10,pos:q.w?"V":""})));
     /* U11–U12: spelarens siffror i matchen (mål-assist, utvisningsminuter) */
     ms.forEach(m=>(m.box||[]).forEach(b=>R({typ:"summa",m:key.get(m.id),d:m.date,o:m.opp,nr:nrOf(b.pid),res:b.g+"-"+b.a,min:b.u})));
@@ -90,8 +90,8 @@ function parseImport(text){
     const s=seasonOf(r),k=g(r,"match");
     if(!k){W(line,"match utan nyckel hoppades över","ottelu ilman tunnistetta ohitettiin");return}
     const mt=g(r,"matchtyp");
-    const m={id:uid(),date:normDate(g(r,"datum")),opp:g(r,"motstandare"),players:ids(s,g(r,"spelare_nr"),line),ts:++n,type:mt==="serie0"||mt==="serie1"||mt==="serie2"?"serie":(["serie","tr","cup"].includes(mt)?mt:"tr")};
-    const gid=parseInt(g(r,"tp_id"),10);if(gid>0){m.gid=gid;m.type="serie";if(mt==="serie0")m.nores=true}
+    const m={id:uid(),date:normDate(g(r,"datum")),opp:g(r,"motstandare"),players:ids(s,g(r,"spelare_nr"),line),ts:++n,type:/^serie[0-3]$/.test(mt)?"serie":(["serie","tr","cup"].includes(mt)?mt:"tr")};
+    const gid=parseInt(g(r,"tp_id"),10);if(gid>0){m.gid=gid;m.type="serie";if(mt==="serie0"||mt==="serie3")m.nores=true;if(mt==="serie3")m.small=1}
     const rm=g(r,"resultat").match(/^(\d+)\s*[-–]\s*(\d+)$/);if(rm){if((mt==="serie1"||mt==="serie2")&&m.gid){if(mt==="serie1")m.nostats=true;else m.box=[];m.ores=[Number(rm[1]),Number(rm[2])]}else m.res=[Number(rm[1]),Number(rm[2])]}
     s.matches.push(m);s._mk.set(k,m);
   });
