@@ -1231,7 +1231,7 @@ function viewMatch(m){
   if(full){
     const noEv=m.sheet.box&&!m.sheet.ev.length,tab=["ev","st","lu"].includes(S.mtab)&&!(noEv&&S.mtab==="ev")?S.mtab:noEv?"lu":"ev";
     const tabs=`<div class="seg mtabs" style="grid-template-columns:repeat(${noEv?2:3},1fr)">${[["ev",T("Händelser","Tapahtumat")],["st",T("Statistik","Tilastot")],["lu",T("Laget","Joukkue")]].filter(([k])=>k!=="ev"||!noEv).map(([k,t])=>`<button data-a="mtab" data-v="${k}" aria-pressed="${tab===k}">${t}</button>`).join("")}</div>`;
-    ltvCheck(m);
+    ltvCheck(m);sheetNames(m);
     if(S.shot)return matchHeader(m,"")+(tab==="ev"?sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m));
     const body=tab==="ev"?evFilters(m)+sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m);
     const tv=m.ltv&&m.ltv.id,clips=tv&&tab==="ev"&&(m.sheet.ev||[]).some(e=>ltvSec(m,e)!=null);
@@ -1384,7 +1384,15 @@ function viewData(){
     ${storageOK?"":`<p class="warn">${T("Den här webbläsaren kan inte spara data mellan besök. Spara en fil efter varje matchdag.","Tämä selain ei voi tallentaa tietoja käyntien välillä. Tallenna tiedosto jokaisen pelipäivän jälkeen.")}</p>`}
     <p style="display:grid;gap:8px;margin:0"><button class="btn primary" data-a="exp-share">${T("Dela fil (WhatsApp m.m.)","Jaa tiedosto (WhatsApp ym.)")}</button><button class="btn" data-a="exp-dl">${T("Spara som fil","Tallenna tiedostona")}</button>${importCard()}</p></div>
     ${S.csvText?`<div class="card"><h2>${T("Filens innehåll","Tiedoston sisältö")}</h2><p class="note" style="margin:0 0 8px">${T("Filen kunde inte sparas direkt. Kopiera texten och spara den som .csv.","Tiedostoa ei voitu tallentaa suoraan. Kopioi teksti ja tallenna se .csv-tiedostona.")}</p><textarea class="in" rows="8" readonly>${esc(S.csvText)}</textarea></div>`:""}
-    ${installCard()}`;
+    ${installCard()}${privacyCard()}`;
+}
+/* Vad som sparas och var, i klartext */
+function privacyCard(){
+  return `<details class="card"${op("priv")}><summary>${T("Så hanteras uppgifterna","Näin tietoja käsitellään")}</summary>
+    <p class="note">${T("Appen visar det som förbundet publicerar i tulospalvelu, och tider till klipp från Leijonat TV.","Sovellus näyttää liiton tulospalvelussa julkaisemia tietoja ja Leijonat TV:n videoiden ajankohtia.")}</p>
+    <p class="note">${T("För att matcher ska öppnas snabbt har appen en egen matchdatabas. Där finns spelarnas ID-nummer i tulospalvelu, tröjnummer, födelseår och siffror, men inga namn. Namnen hämtas från tulospalvelu när de behövs. De ligger kvar högst 30 dagar i appens mellanlagring.","Jotta ottelut avautuvat nopeasti, sovelluksella on oma ottelutietokanta. Siinä on pelaajien tulospalvelun tunnusnumerot, pelinumerot, syntymävuodet ja tilastot, mutta ei nimiä. Nimet haetaan tulospalvelusta silloin, kun niitä tarvitaan. Ne säilyvät sovelluksen välimuistissa enintään 30 päivää.")}</p>
+    <p class="note">${T("Det ni själva fyller i, och de spelare ni följer, sparas bara i den här telefonen eller datorn.","Itse täyttämänne tiedot ja seuraamanne pelaajat tallentuvat vain tähän puhelimeen tai tietokoneeseen.")}</p>
+    <p class="note">${T("Ska en spelare inte finnas i matchdatabasen? Säg till den som du fått appen av, så tas spelaren bort därifrån. Uppgifterna i tulospalvelu ändras av förbundet.","Eikö pelaajan tietojen pitäisi olla ottelutietokannassa? Kerro siitä sille, jolta sait sovelluksen, niin pelaaja poistetaan sieltä. Tulospalvelun tietoja muuttaa liitto.")}</p></details>`;
 }
 function sheetHtml(){
   const s=cur();
@@ -1591,6 +1599,102 @@ async function readFile(file){
   try{return await file.text()}catch(e){return await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsText(file)})}
 }
 
+/* ---------- matchregistret ----------
+   Vårt eget register (proxy/worker.js, "Matchregistret") har hela matcher utan namn: bara spelar-ID och
+   tröjnummer. Appen läser matcherna därifrån i ett enda anrop och packar upp dem till tulospalvelus form, så att
+   alla räkneregler (080, 085) är desamma vart matchen än kommer ifrån. Svarar registret inte, saknas matchen
+   eller finns någon i laget som appen inte har namnet på, hämtas matchen från tulospalvelu som förut.
+   Namn: egna spelare känns igen på spelar-ID. Motståndarnas och domarnas namn hämtas från tulospalvelu när
+   matchen öppnas (sheetNames) och sparas i telefonen. */
+const REG_V=1; /* = MATCH_V i Workern */
+const canUnzip=()=>typeof DecompressionStream!=="undefined"&&typeof Response!=="undefined"&&typeof atob!=="undefined";
+async function unzipB64(z){
+  return new Response(new Blob([Uint8Array.from(atob(z),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+/* Samma kod som i proxy/worker.js (ett test jämför dem) */
+function unpackGame(p) {
+  const m = p.m, T = [m.h[0], m.a[0]], KG = { s: "GK_start", c: "GK_change", o: "GK_out", i: "GK_in", t: "Timeout" };
+  const g = { GameID: m.i, SubSerieID: m.ss, SubSerieName: m.sn, LevelName: m.lv, GameDate: m.d, GameTime: m.t ? m.t + ":00" : "", HomeTeam: T[0], AwayTeam: T[1], HomeTeamAbbrv: m.h[1], AwayTeamAbbrv: m.a[1],
+    HomeGoals: m.s[0], AwayGoals: m.s[1], GameStatus: 2, FinishedType: m.f, GameEffTime: m.e, RinkName: m.r, Spectator: m.sp, SmallAreaGame: m.sa || 0, DeniedStats: m.ds || 0, DeniedResults: 0,
+    ...(p.pg && p.pg.length ? { PeriodSummary: { PlayedPeriods: p.pg.length, PeriodGoals: { Home: p.pg.map(x => x[0]), Away: p.pg.map(x => x[1]) } } } : {}) };
+  const obj = (a, k) => (a || []).map(x => ({ [k]: x }));
+  const rep = p.ev ? {
+    GamesUpdate: [{ Id: m.i, StartTime: m.t, Arena: m.r, Spectators: m.sp, FinishedType: m.f }],
+    GameLogsUpdate: p.ev.map(e => {
+      const b = { TeamId: T[e[1]], Period: e[2], GameTime: e[3] };
+      if (e[0] === "g") return { Type: "Goal", ...b, Key: e[4] || null, ScorerJersey: e[5] || 0, FirstAssistJersey: e[6] || 0, SecondAssistJersey: e[7] || 0, GoalType: e[8] || "",
+        HomeTeamGoals: e[9] === -1 ? null : e[9] || 0, AwayTeamGoals: e[10] === -1 ? null : e[10] || 0, Plus: e[11] || "", Minus: e[12] || "", GoalSpecialTypeEN: e[13] || "" };
+      if (e[0] === "u") return { Type: "Penalty", ...b, Key: e[4] || null, Jersey: e[5] || 0, PenaltyMinutesNumber: e[6] || 0, PenaltyReasonsFI: e[7] || "", PenaltyReasonsEN: e[8] || "" };
+      if (e[0] === "t") return { Type: KG.t, ...b };
+      return { Type: KG[e[0]], ...b, GoalkeeperJersey: e[4] || 0, PreviousGoalkeeperJersey: e[5] || 0 };
+    }),
+    Referees: [],
+    PeriodSummary: { PlayedPeriods: p.ps.n, PeriodGoals: obj(p.ps.g, "Goals"), PeriodSaves: obj(p.ps.sv, "Saves"), PeriodPenMins: obj(p.ps.pim, "PenMins"), PeriodPPGoals: obj(p.ps.pp, "PPGoals"), PeriodPPMins: obj(p.ps.ppm, "PPMins"), PeriodSHGoals: obj(p.ps.sh, "SHGoals") },
+    GoalkeeperSummary: (p.gk || []).map(t => ({ TeamName: t[0], TeamGoalkeepers: t[1].map(k => ({ GkJersey: k[0], GkSaves: k[1].map(x => ({ Period: x[0], Saves: x[1] })) })) })),
+  } : null;
+  const ro = (L, tid) => ({ Players: (L || []).map(x => ({ PersonID: x[0], TeamID: tid, JerseyNr: x[1] || 0, RoleAbbrv: x[2] || "", Goals: x[3] || 0, Assists: x[4] || 0, PenMin: x[5] || 0, GA: x[6] || 0, Saves: x[7] || 0,
+    Shots: x[8] || 0, WinFO: x[9] || 0, LossFO: x[10] || 0, Toi: x[11] || 0, Shifts: x[12] || 0, TimeOnIce: x[13] || 0 })) });
+  return { g, rep, sum: { HomeTeamGameRoster: ro(p.ro[0], T[0]), AwayTeamGameRoster: ro(p.ro[1], T[1]) } };
+}
+async function regOpen(row){
+  try{const p=row&&row.v===REG_V&&row.z?JSON.parse(await unzipB64(row.z)):null;return p&&p.v===REG_V?p:null}catch(e){return null}
+}
+/* Matcher ur registret: Map GameID → rad. Aldrig fel: utan registret blir den tom. */
+async function regMatches(q){
+  if(!canUnzip())return new Map();
+  try{const d=await tp("matches",q);return new Map(((d&&d.games)||[]).map(x=>[x.gid,x]))}catch(e){return new Map()}
+}
+/* En match: finns den inte i registret hämtar Workern den från tulospalvelu, sparar den och svarar. */
+async function regMatch(season,g){
+  if(!canUnzip())return null;
+  try{const d=await tp("match",{season,gid:g.GameID,fp:tpFp(g)});return (d&&d.game)||null}catch(e){return null}
+}
+/* Uppackad match för laget, med de egna spelarnas namn ifyllda, eller null om den inte går att använda:
+   annat resultat än i spelschemat, eller någon i laget som appen inte känner till vid namn. */
+async function regGame(s,g,row){
+  if(!row||row.fp!==tpFp(g))return null;
+  const p=await regOpen(row);if(!p)return null;
+  const u=unpackGame(p),home=g.HomeTeam===s.tp.tid,R=(home?u.sum.HomeTeamGameRoster:u.sum.AwayTeamGameRoster).Players;
+  if(!R.length)return null;
+  const by=new Map(s.players.filter(x=>x.tpid&&x.tpName).map(x=>[x.tpid,x])),nrs=new Set();
+  for(const r of R){const q=by.get(r.PersonID);if(!q)return null;r.FirstName=q.tpName;r.LastName="";nrs.add(r.JerseyNr)}
+  /* Alla nummer i lagets händelser ska finnas i uppställningen, annars behövs namnet i protokollet */
+  for(const l of (u.rep&&u.rep.GameLogsUpdate)||[]){
+    const own=l.TeamId===s.tp.tid,L=[...(own?[l.ScorerJersey,l.FirstAssistJersey,l.SecondAssistJersey,l.Jersey,l.GoalkeeperJersey]:[]),...(l.Type==="Goal"?tpNrs(own?l.Plus:l.Minus):[])];
+    if(L.some(n=>Number(n)>0&&!nrs.has(Number(n))))return null;
+  }
+  u.sum.slim=1;
+  return u;
+}
+/* Motståndarens och domarnas namn i en match som kommit ur registret (sheet.nn). Hämtas när matchen öppnas,
+   genom Workerns cache, och bara en gång. Misslyckas det visas numren, och nästa gång provas det igen. */
+const nmBusy=new Set(),nmTried=new Map();
+function sheetNames(m){
+  const s=cur(),sh=m.sheet;
+  if(!s||!s.tp||!m.gid||!sh||!sh.nn||nmBusy.has(m.id)||Date.now()-(nmTried.get(m.id)||0)<6e4)return;
+  nmBusy.add(m.id);nmTried.set(m.id,Date.now());
+  const q={gameid:m.gid,season:s.tp.season,v:m.fp};
+  Promise.all([tp("game/helpers/getsummary",{...q,subSerieId:s.tp.ssid,gamelength:0}),sh.box?null:tp("gamereport/getgamereportdata",q).catch(()=>null)])
+    .then(([sum,rep])=>{if(m.sheet===sh&&nameSheet(sh,sum,rep))persist()},()=>{})
+    .then(()=>{nmBusy.delete(m.id);if(S.mid===m.id&&!S.ev&&!S.mform)render(true)});
+}
+/* Fyller i namnen i sheet. Ger false om svaret saknar uppställningar. */
+function nameSheet(sh,sum,rep){
+  const N={h:new Map(),a:new Map()};
+  [["h",sum&&sum.HomeTeamGameRoster],["a",sum&&sum.AwayTeamGameRoster]].forEach(([k,r])=>((r&&r.Players)||[]).forEach(x=>N[k].set(Number(x.JerseyNr),tpName(x.FirstName,x.LastName))));
+  if(!N.h.size&&!N.a.size)return false;
+  const g=((rep&&rep.GameLogsUpdate)||[]).find(l=>l.TeamId);
+  if(g&&rep.GamesUpdate&&rep.GamesUpdate[0]&&rep.GamesUpdate[0].HomeTeam){ /* nummer som saknas i uppställningen: namnet i protokollet */
+    const hid=rep.GamesUpdate[0].HomeTeam.Id,put=(l,nr,n)=>{const M=N[l.TeamId===hid?"h":"a"];if(Number(nr)>0&&!M.get(Number(nr))&&tpLogName(n))M.set(Number(nr),tpLogName(n))};
+    rep.GameLogsUpdate.forEach(l=>{put(l,l.ScorerJersey,l.ScorerName);put(l,l.FirstAssistJersey,l.FirstAssistName);put(l,l.SecondAssistJersey,l.SecondAssistName);put(l,l.Jersey,l.Name);put(l,l.GoalkeeperJersey,l.GoalkeeperName)});
+  }
+  const nm=(sd,nr,o)=>o||N[sd].get(Number(nr))||"";
+  (sh.ev||[]).forEach(e=>{e.n=nm(e.s,e.nr,e.n);[e.a1,e.a2].forEach(a=>{if(a)a[1]=nm(e.s,a[0],a[1])})});
+  (sh.gk||[]).forEach(q=>{q.n=nm(q.s,q.nr,q.n)});
+  if(rep&&Array.isArray(rep.Referees))sh.refs=rep.Referees.map(r=>[r.RefereeRole||"",tpLogName(r.RefereeName||"")]);
+  delete sh.nn;
+  return true;
+}
 /* ---------- tulospalvelu.leijonat.fi ----------
    Inget officiellt API, men öppna JSON-endpoints. Tjänsten skickar inga CORS-headers, så anropen går
    via en proxy (proxy/worker.js, driftsatt på adressen nedan, eller proxy/server.js lokalt). */
@@ -1767,6 +1871,7 @@ function tpImportGame(s,g,rep,sum,added){
   const gkX=tpGkTeam(rep,logs,oppId,home?g.AwayTeamAbbrv:g.HomeTeamAbbrv,gaT,gfT,s.ga.some(x=>x.mid===m.id&&x.so),end);
   m.gk=[...gkO].map(([j,x])=>{const pid=byLog(j);return pid?{pid,sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}:null}).filter(Boolean);
   m.sheet=tpSheet(g,rep,logs,tid,gkO,gkX,sum);
+  if(sum.slim)m.sheet.nn=1; /* ur registret: motståndarens och domarnas namn hämtas när matchen öppnas */
   delete m.nostats;delete m.ores;delete m.box;delete m.bx;
   if(roster.length){m.players=uniq([...jersey.values()]);m.gkd=uniq(gkd);if(fd.F.length||fd.D.length)m.fd={F:uniq(fd.F),D:uniq(fd.D)};else delete m.fd}
   fixSeason(s);
@@ -1947,15 +2052,24 @@ async function tpSync(full,auto,boxId){
     const fpB=g=>TP_SHEET_V+":"+tpFp(g);
     const needBox=g=>{const m=byGid.get(g.GameID);if(!m)return true;if(boxOwn(s,m))return m.id===boxId;
       return full||normDate(g.GameDate)>=cut||(m.box?m.fp!==tpFp(g)||!m.sheet||(m.sheet.v||1)<TP_SHEET_V||m.sheet.tlx:m.bx!==fpB(g))};
-    const nHid=hid.filter(needBox).length;let iHid=0;
+    /* Matcher ur vårt eget register (075-register.js): alla på en gång när flera behövs. "Hämta om hela
+       säsongen" går alltid direkt till tulospalvelu. */
+    const need=g=>full||!byGid.get(g.GameID)||byGid.get(g.GameID).fp!==tpFp(g)||normDate(g.GameDate)>=cut||stale(byGid.get(g.GameID));
+    const stale=m=>!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V;
+    const hidN=hid.filter(needBox),todo=done.filter(need);
+    const reg=!full&&!boxId&&hidN.length+todo.length>1?await regMatches({season,tid,ssid}):new Map();
+    /* Färska matcher frågas alltid för sig: Workern kontrollerar då om protokollet har rättats */
+    const fromReg=async g=>full||boxId?null:regGame(s,g,reg.has(g.GameID)&&normDate(g.GameDate)<cut&&reg.get(g.GameID).fp===tpFp(g)?reg.get(g.GameID):g.DeniedStats?reg.get(g.GameID):await regMatch(season,g));
+    const nHid=hidN.length;let iHid=0;
     for(const g of hid){
       const isNew=!byGid.has(g.GameID);
       if(isNew){const c=clashWith(g);if(c){conf.push({sid:s.id,g,mid:c.id,res:true});continue}}
       if(!needBox(g)){if(!byGid.get(g.GameID).box)tpResultGame(s,g);continue}
       iHid++;S.sync={msg:T(`Hämtar match ${iHid} av ${nHid}…`,`Haetaan ottelua ${iHid}/${nHid}…`)};render(!auto);
       const fresh=full||isNew||normDate(g.GameDate)>=cut||!byGid.get(g.GameID).box;
+      const rg=await fromReg(g);
       const [sum,lt]=await Promise.all([
-        tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,fresh)}).catch(()=>null),ltvFetch(g.GameID,season)]);
+        rg?rg.sum:tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,fresh)}).catch(()=>null),ltvFetch(g.GameID,season)]);
       const old=byGid.get(g.GameID),had=!!(old&&old.box);
       if(old&&boxOwn(s,old)&&old.id!==boxId){tpResultGame(s,g);continue}
       /* Leijonat TV svarade inte: behåll tidslinjen som redan finns */
@@ -1967,12 +2081,11 @@ async function tpSync(full,auto,boxId){
       if(tpResultGame(s,g))nRes++;
       const m=s.matches.find(x=>x.gid===g.GameID);if(sum)m.bx=fpB(g);
     }
-    const stale=m=>!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V;
-    /* Hämta bara om: ny match, ändrat resultat, spelad nyligen, äldre sparformat eller full kontroll */
-    const todo=done.filter(g=>{const m=byGid.get(g.GameID);return full||!m||m.fp!==tpFp(g)||normDate(g.GameDate)>=cut||stale(m)});
+    /* Hämta bara om (need): ny match, ändrat resultat, spelad nyligen, äldre sparformat eller full kontroll */
     for(const g of todo){
       n++;S.sync={msg:T(`Hämtar match ${n} av ${todo.length}…`,`Haetaan ottelua ${n}/${todo.length}…`)};render(!auto);
-      const [rep,sum]=await Promise.all([
+      const rg=await fromReg(g);
+      const [rep,sum]=rg&&rg.rep?[rg.rep,rg.sum]:await Promise.all([
         tp("gamereport/getgamereportdata",{gameid:g.GameID,season,v:tpVer(g,full||normDate(g.GameDate)>=cut||!byGid.has(g.GameID))}),
         tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,full||normDate(g.GameDate)>=cut||!byGid.has(g.GameID))})]);
       if(!rep||!rep.GamesUpdate){noRep++;continue}
@@ -2159,6 +2272,7 @@ function tpBoxGame(s,g,sum,lt,added){
   m.sheet={...bs,v:TP_SHEET_V,box:1,pl:n&&Number(g.GameEffTime)>0?Number(g.GameEffTime)/n:0,small:g.SmallAreaGame?1:0,...(lt?{}:{tlx:1}),refs:[],ev:ev||[],
     ps:{n:Math.max(1,n),g:bs.ps?bs.ps.g:["",tot],sv:H&&A&&H.sv!=null&&A.sv!=null?last(H.sv+"-"+A.sv):[],pim:H&&A?last(H.pim+"-"+A.pim):[],pp:[],ppm:[]},
     gk:[["h",H],["a",A]].flatMap(([sd,X])=>X?X.gk.map(q=>({s:sd,nr:q.nr,n:q.n,sv:q.sv,ga:q.ga,w:q.w,sec:null})):[])};
+  if(sum.slim)m.sheet.nn=1;
   const ss=lt&&lt.b&&Date.parse(lt.b.streamStart);
   if(lt)m.ltv=ss?{at:Date.now(),id:lt.b.id,v:LTV_V,t:ltvTimes(lt.evs,ss)}:{at:Date.now()};
   fixSeason(s);
@@ -2678,7 +2792,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="68aaa2853214";
+const APP_V="1cbdb0997a84";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){

@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- linkSave,fiOtt,exclSheet,exclCount,exclBtn,penRsnMap,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,ltvDedup,boxOwn,hasFD,viewSeries,
+ linkSave,fiOtt,exclSheet,exclCount,exclBtn,penRsnMap,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,ltvDedup,boxOwn,hasFD,viewSeries,unpackGame,regGame,sheetNames,viewData,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -56,6 +56,8 @@ function makeApp(data, opts = {}) {
     window: { scrollY: 0, scrollTo() {} },
     document: { querySelector: () => el, addEventListener: (type, fn) => (listeners[type] = listeners[type] || []).push(fn), activeElement: null, body: { classList: { toggle() {} } }, documentElement: { lang: "" }, title: "", getElementById: () => null, createElement: () => ({}) },
     setTimeout: () => 0, clearTimeout: () => {},
+    // Webbläsarens uppackning (gzip), bara när testet har ett matchregister
+    ...(data.reg ? { Response, Blob, DecompressionStream, atob, Uint8Array } : {}),
     fetch: async url => {
       const u = new URL(url), p = u.pathname.replace(/^\/+/, ""), q = Object.fromEntries(u.searchParams);
       calls.push(p);

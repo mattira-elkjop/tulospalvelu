@@ -135,7 +135,7 @@ function viewMatch(m){
   if(full){
     const noEv=m.sheet.box&&!m.sheet.ev.length,tab=["ev","st","lu"].includes(S.mtab)&&!(noEv&&S.mtab==="ev")?S.mtab:noEv?"lu":"ev";
     const tabs=`<div class="seg mtabs" style="grid-template-columns:repeat(${noEv?2:3},1fr)">${[["ev",T("Händelser","Tapahtumat")],["st",T("Statistik","Tilastot")],["lu",T("Laget","Joukkue")]].filter(([k])=>k!=="ev"||!noEv).map(([k,t])=>`<button data-a="mtab" data-v="${k}" aria-pressed="${tab===k}">${t}</button>`).join("")}</div>`;
-    ltvCheck(m);
+    ltvCheck(m);sheetNames(m);
     if(S.shot)return matchHeader(m,"")+(tab==="ev"?sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m));
     const body=tab==="ev"?evFilters(m)+sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m);
     const tv=m.ltv&&m.ltv.id,clips=tv&&tab==="ev"&&(m.sheet.ev||[]).some(e=>ltvSec(m,e)!=null);
@@ -288,7 +288,15 @@ function viewData(){
     ${storageOK?"":`<p class="warn">${T("Den här webbläsaren kan inte spara data mellan besök. Spara en fil efter varje matchdag.","Tämä selain ei voi tallentaa tietoja käyntien välillä. Tallenna tiedosto jokaisen pelipäivän jälkeen.")}</p>`}
     <p style="display:grid;gap:8px;margin:0"><button class="btn primary" data-a="exp-share">${T("Dela fil (WhatsApp m.m.)","Jaa tiedosto (WhatsApp ym.)")}</button><button class="btn" data-a="exp-dl">${T("Spara som fil","Tallenna tiedostona")}</button>${importCard()}</p></div>
     ${S.csvText?`<div class="card"><h2>${T("Filens innehåll","Tiedoston sisältö")}</h2><p class="note" style="margin:0 0 8px">${T("Filen kunde inte sparas direkt. Kopiera texten och spara den som .csv.","Tiedostoa ei voitu tallentaa suoraan. Kopioi teksti ja tallenna se .csv-tiedostona.")}</p><textarea class="in" rows="8" readonly>${esc(S.csvText)}</textarea></div>`:""}
-    ${installCard()}`;
+    ${installCard()}${privacyCard()}`;
+}
+/* Vad som sparas och var, i klartext */
+function privacyCard(){
+  return `<details class="card"${op("priv")}><summary>${T("Så hanteras uppgifterna","Näin tietoja käsitellään")}</summary>
+    <p class="note">${T("Appen visar det som förbundet publicerar i tulospalvelu, och tider till klipp från Leijonat TV.","Sovellus näyttää liiton tulospalvelussa julkaisemia tietoja ja Leijonat TV:n videoiden ajankohtia.")}</p>
+    <p class="note">${T("För att matcher ska öppnas snabbt har appen en egen matchdatabas. Där finns spelarnas ID-nummer i tulospalvelu, tröjnummer, födelseår och siffror, men inga namn. Namnen hämtas från tulospalvelu när de behövs. De ligger kvar högst 30 dagar i appens mellanlagring.","Jotta ottelut avautuvat nopeasti, sovelluksella on oma ottelutietokanta. Siinä on pelaajien tulospalvelun tunnusnumerot, pelinumerot, syntymävuodet ja tilastot, mutta ei nimiä. Nimet haetaan tulospalvelusta silloin, kun niitä tarvitaan. Ne säilyvät sovelluksen välimuistissa enintään 30 päivää.")}</p>
+    <p class="note">${T("Det ni själva fyller i, och de spelare ni följer, sparas bara i den här telefonen eller datorn.","Itse täyttämänne tiedot ja seuraamanne pelaajat tallentuvat vain tähän puhelimeen tai tietokoneeseen.")}</p>
+    <p class="note">${T("Ska en spelare inte finnas i matchdatabasen? Säg till den som du fått appen av, så tas spelaren bort därifrån. Uppgifterna i tulospalvelu ändras av förbundet.","Eikö pelaajan tietojen pitäisi olla ottelutietokannassa? Kerro siitä sille, jolta sait sovelluksen, niin pelaaja poistetaan sieltä. Tulospalvelun tietoja muuttaa liitto.")}</p></details>`;
 }
 function sheetHtml(){
   const s=cur();

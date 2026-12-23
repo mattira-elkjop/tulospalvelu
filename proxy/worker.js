@@ -33,7 +33,7 @@ const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 // Workerns version = hash av den här filen (med tomt värde här), skrivs av python src/filapp/build.py.
 // GET /version svarar med den, och live-check jämför med repot: så syns det om Cloudflare kör en äldre
 // kod (Workers Builds har misslyckats några gånger utan att något märktes).
-const WORKER_V = "7abe179fcfef";
+const WORKER_V = "569fd5c58fe4";
 
 // Bara de här interna JSON-endpointsen släpps igenom.
 const ALLOWED = new Set([
@@ -523,7 +523,7 @@ async function ensureMatches(db) {
 const I = v => Number(v) || 0, STR = v => String(v ?? "").trim();
 const isoDate = d => { const m = STR(d).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/); return m ? m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0") : STR(d).slice(0, 10); };
 const trim0 = a => { let n = a.length; while (n && (a[n - 1] === 0 || a[n - 1] === "" || a[n - 1] == null)) n--; return a.slice(0, n); };
-const GKT = { GK_start: "s", GK_change: "c", GK_out: "o", GK_in: "i" };
+const GKT = { GK_start: "s", GK_change: "c", GK_out: "o", GK_in: "i", Timeout: "t" };
 /* Uppgifterna om matchen ur protokollet (samma fält som spelschemats rad i helpers/getgames), eller null */
 export function metaOf(rep) {
   const u = rep && Array.isArray(rep.GamesUpdate) && rep.GamesUpdate[0];
@@ -564,7 +564,7 @@ export function packGame(g, rep, sum, hidden) {
 }
 /* Tillbaka till tulospalvelus form (utan namn): {g, rep, sum}. Samma kod finns i appen (075-register.js). */
 export function unpackGame(p) {
-  const m = p.m, T = [m.h[0], m.a[0]], KG = { s: "GK_start", c: "GK_change", o: "GK_out", i: "GK_in" };
+  const m = p.m, T = [m.h[0], m.a[0]], KG = { s: "GK_start", c: "GK_change", o: "GK_out", i: "GK_in", t: "Timeout" };
   const g = { GameID: m.i, SubSerieID: m.ss, SubSerieName: m.sn, LevelName: m.lv, GameDate: m.d, GameTime: m.t ? m.t + ":00" : "", HomeTeam: T[0], AwayTeam: T[1], HomeTeamAbbrv: m.h[1], AwayTeamAbbrv: m.a[1],
     HomeGoals: m.s[0], AwayGoals: m.s[1], GameStatus: 2, FinishedType: m.f, GameEffTime: m.e, RinkName: m.r, Spectator: m.sp, SmallAreaGame: m.sa || 0, DeniedStats: m.ds || 0, DeniedResults: 0,
     ...(p.pg && p.pg.length ? { PeriodSummary: { PlayedPeriods: p.pg.length, PeriodGoals: { Home: p.pg.map(x => x[0]), Away: p.pg.map(x => x[1]) } } } : {}) };
@@ -576,6 +576,7 @@ export function unpackGame(p) {
       if (e[0] === "g") return { Type: "Goal", ...b, Key: e[4] || null, ScorerJersey: e[5] || 0, FirstAssistJersey: e[6] || 0, SecondAssistJersey: e[7] || 0, GoalType: e[8] || "",
         HomeTeamGoals: e[9] === -1 ? null : e[9] || 0, AwayTeamGoals: e[10] === -1 ? null : e[10] || 0, Plus: e[11] || "", Minus: e[12] || "", GoalSpecialTypeEN: e[13] || "" };
       if (e[0] === "u") return { Type: "Penalty", ...b, Key: e[4] || null, Jersey: e[5] || 0, PenaltyMinutesNumber: e[6] || 0, PenaltyReasonsFI: e[7] || "", PenaltyReasonsEN: e[8] || "" };
+      if (e[0] === "t") return { Type: KG.t, ...b };
       return { Type: KG[e[0]], ...b, GoalkeeperJersey: e[4] || 0, PreviousGoalkeeperJersey: e[5] || 0 };
     }),
     Referees: [],

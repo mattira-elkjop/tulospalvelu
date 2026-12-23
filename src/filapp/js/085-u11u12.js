@@ -110,6 +110,7 @@ function tpBoxGame(s,g,sum,lt,added){
   m.sheet={...bs,v:TP_SHEET_V,box:1,pl:n&&Number(g.GameEffTime)>0?Number(g.GameEffTime)/n:0,small:g.SmallAreaGame?1:0,...(lt?{}:{tlx:1}),refs:[],ev:ev||[],
     ps:{n:Math.max(1,n),g:bs.ps?bs.ps.g:["",tot],sv:H&&A&&H.sv!=null&&A.sv!=null?last(H.sv+"-"+A.sv):[],pim:H&&A?last(H.pim+"-"+A.pim):[],pp:[],ppm:[]},
     gk:[["h",H],["a",A]].flatMap(([sd,X])=>X?X.gk.map(q=>({s:sd,nr:q.nr,n:q.n,sv:q.sv,ga:q.ga,w:q.w,sec:null})):[])};
+  if(sum.slim)m.sheet.nn=1;
   const ss=lt&&lt.b&&Date.parse(lt.b.streamStart);
   if(lt)m.ltv=ss?{at:Date.now(),id:lt.b.id,v:LTV_V,t:ltvTimes(lt.evs,ss)}:{at:Date.now()};
   fixSeason(s);

@@ -174,6 +174,7 @@ function tpImportGame(s,g,rep,sum,added){
   const gkX=tpGkTeam(rep,logs,oppId,home?g.AwayTeamAbbrv:g.HomeTeamAbbrv,gaT,gfT,s.ga.some(x=>x.mid===m.id&&x.so),end);
   m.gk=[...gkO].map(([j,x])=>{const pid=byLog(j);return pid?{pid,sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}:null}).filter(Boolean);
   m.sheet=tpSheet(g,rep,logs,tid,gkO,gkX,sum);
+  if(sum.slim)m.sheet.nn=1; /* ur registret: motståndarens och domarnas namn hämtas när matchen öppnas */
   delete m.nostats;delete m.ores;delete m.box;delete m.bx;
   if(roster.length){m.players=uniq([...jersey.values()]);m.gkd=uniq(gkd);if(fd.F.length||fd.D.length)m.fd={F:uniq(fd.F),D:uniq(fd.D)};else delete m.fd}
   fixSeason(s);
@@ -354,15 +355,24 @@ async function tpSync(full,auto,boxId){
     const fpB=g=>TP_SHEET_V+":"+tpFp(g);
     const needBox=g=>{const m=byGid.get(g.GameID);if(!m)return true;if(boxOwn(s,m))return m.id===boxId;
       return full||normDate(g.GameDate)>=cut||(m.box?m.fp!==tpFp(g)||!m.sheet||(m.sheet.v||1)<TP_SHEET_V||m.sheet.tlx:m.bx!==fpB(g))};
-    const nHid=hid.filter(needBox).length;let iHid=0;
+    /* Matcher ur vårt eget register (075-register.js): alla på en gång när flera behövs. "Hämta om hela
+       säsongen" går alltid direkt till tulospalvelu. */
+    const need=g=>full||!byGid.get(g.GameID)||byGid.get(g.GameID).fp!==tpFp(g)||normDate(g.GameDate)>=cut||stale(byGid.get(g.GameID));
+    const stale=m=>!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V;
+    const hidN=hid.filter(needBox),todo=done.filter(need);
+    const reg=!full&&!boxId&&hidN.length+todo.length>1?await regMatches({season,tid,ssid}):new Map();
+    /* Färska matcher frågas alltid för sig: Workern kontrollerar då om protokollet har rättats */
+    const fromReg=async g=>full||boxId?null:regGame(s,g,reg.has(g.GameID)&&normDate(g.GameDate)<cut&&reg.get(g.GameID).fp===tpFp(g)?reg.get(g.GameID):g.DeniedStats?reg.get(g.GameID):await regMatch(season,g));
+    const nHid=hidN.length;let iHid=0;
     for(const g of hid){
       const isNew=!byGid.has(g.GameID);
       if(isNew){const c=clashWith(g);if(c){conf.push({sid:s.id,g,mid:c.id,res:true});continue}}
       if(!needBox(g)){if(!byGid.get(g.GameID).box)tpResultGame(s,g);continue}
       iHid++;S.sync={msg:T(`Hämtar match ${iHid} av ${nHid}…`,`Haetaan ottelua ${iHid}/${nHid}…`)};render(!auto);
       const fresh=full||isNew||normDate(g.GameDate)>=cut||!byGid.get(g.GameID).box;
+      const rg=await fromReg(g);
       const [sum,lt]=await Promise.all([
-        tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,fresh)}).catch(()=>null),ltvFetch(g.GameID,season)]);
+        rg?rg.sum:tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,fresh)}).catch(()=>null),ltvFetch(g.GameID,season)]);
       const old=byGid.get(g.GameID),had=!!(old&&old.box);
       if(old&&boxOwn(s,old)&&old.id!==boxId){tpResultGame(s,g);continue}
       /* Leijonat TV svarade inte: behåll tidslinjen som redan finns */
@@ -374,12 +384,11 @@ async function tpSync(full,auto,boxId){
       if(tpResultGame(s,g))nRes++;
       const m=s.matches.find(x=>x.gid===g.GameID);if(sum)m.bx=fpB(g);
     }
-    const stale=m=>!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V;
-    /* Hämta bara om: ny match, ändrat resultat, spelad nyligen, äldre sparformat eller full kontroll */
-    const todo=done.filter(g=>{const m=byGid.get(g.GameID);return full||!m||m.fp!==tpFp(g)||normDate(g.GameDate)>=cut||stale(m)});
+    /* Hämta bara om (need): ny match, ändrat resultat, spelad nyligen, äldre sparformat eller full kontroll */
     for(const g of todo){
       n++;S.sync={msg:T(`Hämtar match ${n} av ${todo.length}…`,`Haetaan ottelua ${n}/${todo.length}…`)};render(!auto);
-      const [rep,sum]=await Promise.all([
+      const rg=await fromReg(g);
+      const [rep,sum]=rg&&rg.rep?[rg.rep,rg.sum]:await Promise.all([
         tp("gamereport/getgamereportdata",{gameid:g.GameID,season,v:tpVer(g,full||normDate(g.GameDate)>=cut||!byGid.has(g.GameID))}),
         tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,full||normDate(g.GameDate)>=cut||!byGid.has(g.GameID))})]);
       if(!rep||!rep.GamesUpdate){noRep++;continue}
