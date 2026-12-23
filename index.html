@@ -445,6 +445,8 @@ h3.sec{font:700 12px var(--font-b);text-transform:uppercase;letter-spacing:.06em
 .clipg{border-top:1px solid var(--line2);padding:8px 0}
 .clipg:first-child{border-top:0;padding-top:0}
 .cgh{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 4px}
+.cgh b{color:var(--ink);font-weight:700}
+.cgh small{display:block;font-size:12px;font-weight:400}
 .clip{display:flex;align-items:center;gap:10px;padding:4px 0;color:var(--ink);text-decoration:none}
 .clip b{min-width:70px;font-weight:600}
 .clip.u .ltv{color:var(--danger)}
@@ -2617,7 +2619,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="506659f75ea4";
+const APP_V="ac505692dc23";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
@@ -2772,10 +2774,10 @@ async function careerGk(id,car,busy){
 }
 /* När en spelare öppnas: hämta det registret har (ett snabbt anrop, en gång per spelare och besök).
    REG[id]: "busy" medan anropet pågår, "ok" när registret täcker minst en säsong, "none" annars. */
-const REG={};
+const REG={},REG_WAIT={};   // REG_WAIT[id] = löfte som är klart när registrets svar är sparat (clipsLoad väntar på det)
 async function careerReg(id){
   if(REG[id]||(S.car&&S.car.id===id))return;
-  REG[id]="busy";
+  REG[id]="busy";let ready;REG_WAIT[id]=new Promise(r=>ready=r);
   let reg=null;
   try{reg=await tp("career",{pid:id})}catch(e){}
   const old=(SC[id]&&SC[id].car)||null;
@@ -2784,12 +2786,12 @@ async function careerReg(id){
   REG[id]=inReg.size?"ok":"none";
   if(inReg.size&&!(S.car&&S.car.id===id)){
     if(!old)car.at=Date.now();
-    SC[id]={...(SC[id]||{}),car};saveSC();
+    SC[id]={...(SC[id]||{}),car};saveSC();ready();
     render(true);
     /* Målvaktssiffror för registrets rader i bakgrunden (bara rader som inte frågats förut) */
     if(car.rows.some(r=>!r.gq)){await careerGk(id,car,false);if(!(S.car&&S.car.id===id)){SC[id]={...(SC[id]||{}),car};saveSC()}}
   }
-  render(true);
+  ready();render(true);
 }
 /* Säsonger som varken registret eller en tidigare direktsökning täcker (pågående säsong räknas
    alltid om registret inte har den). null om födelseåret inte är känt. */
@@ -2888,26 +2890,39 @@ async function homeClubs(x,rows){
   }
   return set;
 }
-const CLIP_PER=()=>[["5",T("Senaste 5 matcherna","Viimeiset 5 ottelua")],["10",T("Senaste 10 matcherna","Viimeiset 10 ottelua")],["s",T("Hela säsongen","Koko kausi")],["s2",T("Även förra säsongen","Myös edellinen kausi")]];
-/* Spelarens klipp: lagets spelade matcher i serien (och förra säsongens serier från karriären),
-   två anrop till Leijonat TV per match. Händelser där spelarens ID är målskytt, assist eller utvisad. */
+const CLIP_PER=many=>[["5",many?T("Senaste 5 per lag","Viimeiset 5 / joukkue"):T("Senaste 5 matcherna","Viimeiset 5 ottelua")],["10",many?T("Senaste 10 per lag","Viimeiset 10 / joukkue"):T("Senaste 10 matcherna","Viimeiset 10 ottelua")],["s",T("Hela säsongen","Koko kausi")],["s2",T("Även förra säsongen","Myös edellinen kausi")]];
+/* Lagen och serierna där klippen söks: först laget som är valt i appen (om spelaren finns i det, annars
+   spelarens senaste kända lag), sedan alla andra lag och serier spelaren har i karriären samma säsong
+   (och förra säsongen om det är valt). Samma serie kan förekomma med två lag. gp = spelarens matcher i laget. */
+function clipSources(id,per){
+  const x=scoutInfo(id),s=cur(),inCur=s&&s.tp&&s.players.some(p=>p.tpid===Number(id));
+  const base=inCur?{season:s.tp.season,ssid:s.tp.ssid,tid:s.tp.tid,sn:s.serie,t:s.tp.abbr||s.lag}:x&&x.ssid&&x.tid?{season:x.season,ssid:x.ssid,tid:x.tid,sn:x.sname,t:x.t}:null;
+  if(!base)return [];
+  const rows=careerRows(Number(id),SC[id]&&SC[id].car).filter(r=>r.ssid&&r.tid&&(r.season===base.season||per==="s2"&&r.season===base.season-1)),src=[base];
+  rows.forEach(r=>{if(!src.some(q=>q.season===r.season&&q.ssid===r.ssid&&q.tid===r.tid))src.push({season:r.season,ssid:r.ssid,tid:r.tid,sn:r.sn,t:r.t})});
+  return src.map(q=>({...q,gp:rows.filter(r=>r.season===q.season&&r.tid===q.tid).reduce((t,r)=>t+(r.gp||0),0)}));
+}
+/* Spelarens klipp: lagens spelade matcher i serierna (clipSources). De senaste 5 eller 10 räknas per lag.
+   Har spelaren högst så många matcher i ett lag söks lagets alla matcher, annars missas t.ex. ett enstaka
+   inhopp tidigt på säsongen. Två anrop till Leijonat TV per match. Händelser där spelarens ID är målskytt, assist eller utvisad. */
 async function clipsLoad(id){
-  const x=scoutInfo(id);if(!x||S.clip||!x.ssid||!x.tid)return;
+  if(S.clip||!clipSources(id).length)return;
   const per=S.clipPer||"10";
   S.clip={id,msg:T("Hämtar matcherna…","Haetaan ottelut…")};render();
-  let err=null,nG=0,nB=0;const list=[];
+  let err=null,nG=0,nB=0,teams=[];const list=[];
   try{
-    const src=[{season:x.season,ssid:x.ssid,tid:x.tid}],car=SC[id]&&SC[id].car;
-    if(car)car.rows.filter(r=>r.season===x.season&&r.ssid!==x.ssid||per==="s2"&&r.season===x.season-1).forEach(r=>src.push({season:r.season,ssid:r.ssid,tid:r.tid}));
+    if(!REG[id])careerReg(id);
+    if(REG_WAIT[id])await REG_WAIT[id];
+    const src=clipSources(id,per);teams=uniq(src.filter((q,i)=>src.findIndex(o=>o.tid===q.tid)===i).map(q=>q.t));
     let games=[];
     for(const q of src){
-      const d=await tpRetry("helpers/getgames",{season:q.season,subSerieId:q.ssid,teamid:0,districtid:0,gamedays:3,dog:"",levelid:-1,dwl:0});
+      let d=[];
+      try{d=await tpRetry("helpers/getgames",{season:q.season,subSerieId:q.ssid,teamid:0,districtid:0,gamedays:3,dog:"",levelid:-1,dwl:0})}catch(e){err=err||e.message}
       (Array.isArray(d)?d:[]).flatMap(l=>l.Games||[]).filter(g=>(g.HomeTeam===q.tid||g.AwayTeam===q.tid)&&g.GameStatus===2&&!g.DeniedResults)
-        .forEach(g=>{if(!games.some(o=>o.gid===g.GameID))games.push({gid:g.GameID,season:q.season,date:normDate(g.GameDate),opp:g.HomeTeam===q.tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv})});
+        .forEach(g=>{if(!games.some(o=>o.gid===g.GameID))games.push({gid:g.GameID,season:q.season,tid:q.tid,gp:q.gp,date:normDate(g.GameDate),h:g.HomeTeamAbbrv||"",a:g.AwayTeamAbbrv||"",own:g.HomeTeam===q.tid?"h":"a",sn:g.SubSerieName||q.sn||""})});
     }
     games.sort((a,b)=>b.date.localeCompare(a.date));
-    if(per==="5"||per==="10")games=games.slice(0,Number(per));
-    else if(per==="s")games=games.filter(g=>g.season===x.season);
+    if(per==="5"||per==="10"){const n=Number(per),k={};games=games.filter(g=>(k[g.tid]=(k[g.tid]||0)+1)<=n||g.gp>0&&g.gp<=n)}
     nG=games.length;let k=0;const me=String(id);
     await pool(games,3,async g=>{
       try{
@@ -2916,11 +2931,14 @@ async function clipsLoad(id){
         if(b&&ss){
           nB++;
           const evs=await ltvGet("match-event",{"broadcast-id":b.id,"site-id":"FIHA"}),t=ltvTimes(evs,ss);
-          (Array.isArray(evs)?evs:[]).forEach(e=>{
+          /* Ett rättat mål ligger kvar som en egen händelse med samma målskytt och registreringstid (se ltvDedup) */
+          const pidOf=e=>String((e.actionPlayer||{}).extId||""),L=Array.isArray(evs)?evs:[];
+          const old=e=>e.eventType==="GOAL"&&L.some(o=>o!==e&&o.eventType==="GOAL"&&o.timeStamp===e.timeStamp&&o.teamType===e.teamType&&pidOf(o)===pidOf(e)&&Number(o.extId)>Number(e.extId));
+          L.filter(e=>!old(e)).forEach(e=>{
             const ap=e.actionPlayer||{},gt=Number(e.timeInSecs);
             const kind=e.eventType==="GOAL"?(String(ap.extId)===me?"g":(e.assistingPlayers||[]).some(p=>String(p.extId)===me)?"a":"")
               :e.eventType==="PENALTY"&&String(ap.extId)===me?"u":"";
-            if(kind&&Number.isFinite(gt))list.push({gid:g.gid,b:b.id,s:g.season,d:g.date,o:g.opp,k:kind,gt,sec:t[(kind==="u"?"u":"g")+gt]});
+            if(kind&&Number.isFinite(gt))list.push({gid:g.gid,b:b.id,s:g.season,d:g.date,h:g.h,a:g.a,w:g.own,sn:g.sn,k:kind,gt,sec:t[(kind==="u"?"u":"g")+gt]});
           });
         }
       }catch(e){if(!err)err=e.message}
@@ -2928,9 +2946,9 @@ async function clipsLoad(id){
     });
   }catch(e){err=e.message}
   list.sort((a,b)=>b.d.localeCompare(a.d)||a.gt-b.gt);
-  SC[id]={...(SC[id]||{}),clips:{at:Date.now(),per,n:nG,nb:nB,list}};saveSC();
+  SC[id]={...(SC[id]||{}),clips:{at:Date.now(),per,n:nG,nb:nB,teams,list}};saveSC();
   S.clip=null;
-  toast(err&&!list.length?err:T(`${list.length} klipp i ${nG} matcher.`,`${list.length} klippiä ${nG} ottelusta.`));
+  toast(err&&!list.length?err:T(`${list.length} klipp i ${nG} matcher.`,`${list.length} klippiä ${nG} ottelusta.`)+(err?" "+T("Några matcher kunde inte hämtas. Försök igen.","Joitakin otteluita ei voitu hakea. Yritä uudelleen."):""));
   render(true);
 }
 /* Karriärrader från lagen i appen: seriematcher från tulospalvelu (med protokoll) där spelaren
@@ -3014,19 +3032,23 @@ function careerCard(x){
     ${meta?`<p class="note">${meta}</p>`:""}${missTxt&&!busy?`<p class="note">${missTxt}</p>`:""}${btn}</div>`;
 }
 function clipsCard(x){
-  if(!x.ssid||!x.tid)return "";
-  const c=SC[x.id]&&SC[x.id].clips,busy=S.clip&&S.clip.id===x.id,hasCar=!!(SC[x.id]&&SC[x.id].car);
-  const opts=CLIP_PER().filter(([v])=>v!=="s2"||hasCar),per=opts.some(([v])=>v===S.clipPer)?S.clipPer:"10";
+  const src=clipSources(x.id);if(!src.length)return "";
+  const many=uniq(src.map(q=>q.tid)).length>1,c=SC[x.id]&&SC[x.id].clips,busy=S.clip&&S.clip.id===x.id,hasCar=!!(SC[x.id]&&SC[x.id].car);
+  const opts=CLIP_PER(many).filter(([v])=>v!=="s2"||hasCar),per=opts.some(([v])=>v===S.clipPer)?S.clipPer:"10";
   const ctl=busy?`<p class="note"><b>${esc(S.clip.msg)}</b></p>`
     :`<div class="ctrls" style="margin-top:10px">${plSel("clip-per",T("Sök i","Hae"),opts,per)}<button class="btn primary" data-a="clip-load" data-id="${esc(x.id)}" ${S.clip?"disabled":""}>${T("Hämta klipp","Hae klipit")}</button></div>`;
   let body="";
   if(c&&!c.list.length)body=`<p class="note">${T(`Inga klipp hittades i ${c.n} matcher (${c.nb} sända på Leijonat TV).`,`Klippejä ei löytynyt ${c.n} ottelusta (${c.nb} lähetetty Leijonat TV:ssä).`)}</p>`;
   else if(c){
     const KN={g:T("Mål","Maali"),a:T("Assist","Syöttö"),u:T("Utvisning","Jäähy")},byG=[];
-    c.list.forEach(e=>{let g=byG.find(o=>o.gid===e.gid);if(!g)byG.push(g={gid:e.gid,d:e.d,o:e.o,ev:[]});g.ev.push(e)});
-    body=byG.map(g=>`<div class="clipg"><div class="cgh"><span>${esc(cap1(fmtDate(g.d,true)))}</span> · ${T("mot","vs")} ${esc(g.o||"–")}</div>${g.ev.map(e=>`<a class="clip ${e.k}" href="${esc(ltvHref(e.b,e.gid,e.s,e.sec))}"${ltvTarget(ltvHref(e.b,e.gid,e.s,e.sec))}><span class="ltv">${ic("play")}</span><b>${KN[e.k]}</b><span class="mu">${mmss(e.gt)}</span></a>`).join("")}</div>`).join("")
+    c.list.forEach(e=>{let g=byG.find(o=>o.gid===e.gid);if(!g)byG.push(g={gid:e.gid,d:e.d,o:e.o,h:e.h,a:e.a,w:e.w,sn:e.sn,ev:[]});g.ev.push(e)});
+    /* Hemmalag–bortalag med spelarens lag i fetstil, och serien. Klipp sparade före 2026-12-23 har bara motståndaren (o). */
+    const tm=(g,k)=>g.w===k?`<b>${esc(g[k]||"–")}</b>`:esc(g[k]||"–");
+    const gh=g=>g.w?`${tm(g,"h")} – ${tm(g,"a")}${g.sn?`<small>${esc(g.sn)}</small>`:""}`:`${T("mot","vs")} ${esc(g.o||"–")}`;
+    body=byG.map(g=>`<div class="clipg"><div class="cgh"><span>${esc(cap1(fmtDate(g.d,true)))}</span> · ${gh(g)}</div>${g.ev.map(e=>`<a class="clip ${e.k}" href="${esc(ltvHref(e.b,e.gid,e.s,e.sec))}"${ltvTarget(ltvHref(e.b,e.gid,e.s,e.sec))}><span class="ltv">${ic("play")}</span><b>${KN[e.k]}</b><span class="mu">${mmss(e.gt)}</span></a>`).join("")}</div>`).join("")
       +`<p class="note">${T(`${c.list.length} klipp i ${c.n} matcher (${c.nb} sända).`,`${c.list.length} klippiä ${c.n} ottelusta (${c.nb} lähetetty).`)}</p>`;
   }
+  if(c&&(c.teams||[]).length>1)body+=`<p class="note">${T("Sökt i lagen","Haettu joukkueista")}: ${esc(c.teams.join(", "))}</p>`;
   return `<div class="card"><h2>${T("Klipp från Leijonat TV","Klipit Leijonat TV:stä")}</h2>${c?"":`<p class="note" style="margin:0">${T("Spelarens mål, assist och utvisningar som videoklipp. Kräver prenumeration på Leijonat TV.","Pelaajan maalit, syötöt ja jäähyt videoklippeinä. Vaatii Leijonat TV -tilauksen.")}</p>`}${body}${ctl}</div>`;
 }
 function followBtn(x){const on=isFol(x.id);return `<button class="btn small" data-a="fp-follow" data-id="${esc(x.id)}" aria-pressed="${on}">${on?"★ "+T("Följer","Seurataan"):"☆ "+T("Följ spelaren","Seuraa pelaajaa")}</button>`}

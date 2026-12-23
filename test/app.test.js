@@ -944,12 +944,60 @@ test("klipp: spelarens mål, assist och utvisningar från Leijonat TV med tidsva
   assert.equal((html.match(/class="clip /g) || []).length, 3);
   assert.match(html, /leijonat\.tv\/sv\/game\/b1\?t=600"/);
   assert.match(html, /3 klipp i 2 matcher/);
+  // rubriken visar båda lagen med spelarens lag i fetstil, och serien
+  const g0 = c.list[0];
+  assert.ok(g0.h && g0.a && g0.sn && g0.w, "hemmalag, bortalag, serie och spelarens sida sparas");
+  const b = k => g0.w === k ? `<b>${g0[k]}</b>` : g0[k];
+  assert.ok(html.includes(`${b("h")} – ${b("a")}<small>${g0.sn}</small>`));
+  // äldre sparade klipp har bara motståndaren
+  A.SC[1].clips.list = c.list.map(({ h, a, w, sn, ...e }) => ({ ...e, o: "Gamla" }));
+  assert.match(A.viewPlayer(own), /mot Gamla/);
   // tidsval: senaste 1 match ger färre anrop
   A.S.clipPer = "5";
   const nb = A.calls.filter(x => x === "broadcast/").length;
   await A.clipsLoad(4);
   assert.equal(A.calls.filter(x => x === "broadcast/").length - nb, 2);
   assert.deepEqual(plain(A.SC[4].clips.list.map(e => e.k)), ["g", "g"]);
+});
+
+test("klipp: söks i alla spelarens lag samma säsong, minst laget som är valt i appen", async () => {
+  const d = statsData(), T0 = tpSeason.tid, S0 = tpSeason.season;
+  const g = (id, day, ssid, sn, h, a) => ({ GameID: id, GameDate: day, GameStatus: 2, HomeTeam: h[0], AwayTeam: a[0], HomeTeamAbbrv: h[1], AwayTeamAbbrv: a[1], SubSerieName: sn });
+  const A = makeApp(d);
+  await A.tpSync(false);
+  const ME = [T0, "Vi"], B = [77, "Lag B"], C = [78, "Lag C"], X = [99, "Mot"];
+  const day = i => `2026-10-${String(i).padStart(2, "0")}`;
+  const own = [...Array(12)].map((_, i) => g(5000 + i, day(i + 10), tpSeason.ssid, "Serie 1", ME, X));
+  // lag C spelar i samma serie som det valda laget
+  const same = [g(5100, day(9), tpSeason.ssid, "Serie 1", X, C)];
+  const other = [...Array(12)].map((_, i) => g(6000 + i, day(i + 10), 700, "Serie 2", X, B));
+  const asked = [];
+  d.tp = {
+    career: () => ({ seasons: [{ season: S0, done: 1, at: 1 }], rows: [
+      { season: S0, ssid: tpSeason.ssid, sn: "Serie 1", team: "Vi", tid: T0, gp: 12, g: 1, a: 0, u: 0, yob: 2014 },
+      { season: S0, ssid: tpSeason.ssid, sn: "Serie 1", team: "Lag C", tid: 78, gp: 1, g: 1, a: 0, u: 0, yob: 2014 },
+      { season: S0, ssid: 700, sn: "Serie 2", team: "Lag B", tid: 77, gp: 1, g: 1, a: 0, u: 0, yob: 2014 }] }),
+    "helpers/getgames": q => [{ Games: Number(q.subSerieId) === 700 ? other : own.concat(same) }],
+    "broadcast/": q => { asked.push(Number(q["external-broadcast-id"])); return [{ id: "b" + q["external-broadcast-id"], extId: q["external-broadcast-id"], streamStart: "2026-10-10T09:55:00Z", cancelled: false }]; },
+    "match-event": q => ["b6000", "b5100", "b5011"].includes(q["broadcast-id"]) ? [{ eventType: "GOAL", extId: "8", timeInSecs: 99, timeStamp: "2026-10-10T10:00:00Z", actionPlayer: { extId: "1" }, assistingPlayers: [] },
+      { eventType: "GOAL", extId: "9", timeInSecs: 100, timeStamp: "2026-10-10T10:00:00Z", actionPlayer: { extId: "1" }, assistingPlayers: [] }] : [],   // rättat mål: samma registreringstid
+  };
+  A.S.clipPer = "5";
+  await A.clipsLoad(1);   // registret har inte svarat när sökningen startar
+  const c = A.SC[1].clips;
+  assert.deepEqual(plain(c.list.map(e => [e.gid, e.w, e.h, e.a, e.sn])), [[5011, "h", "Vi", "Mot", "Serie 1"], [6000, "a", "Mot", "Lag B", "Serie 2"], [5100, "a", "Mot", "Lag C", "Serie 1"]]);
+  assert.equal(asked.filter(x => x < 5100).length, 5, "valt lag: de senaste 5");
+  assert.equal(asked.filter(x => x >= 6000).length, 12, "1 match i lag B: alla lagets matcher söks");
+  assert.ok(c.list.every(e => e.gt === 100), "bara den rättade händelsen");
+  const html = A.viewPlayer(A.cur().players.find(p => p.tpid === 1));
+  assert.match(html, /Mot – <b>Lag B<\/b><small>Serie 2<\/small>/);
+  assert.match(html, /Senaste 5 per lag/);
+  assert.match(html, /Sökt i lagen: .*Lag C.*Lag B|Sökt i lagen: .*Lag B.*Lag C/);
+  // en serie som inte svarar stoppar inte de andra
+  const gg = d.tp["helpers/getgames"];
+  d.tp["helpers/getgames"] = q => { if (Number(q.subSerieId) === 700) throw new Error("fel"); return gg(q); };
+  await A.clipsLoad(1);
+  assert.deepEqual(plain(A.SC[1].clips.list.map(e => e.gid)), [5011, 5100]);
 });
 
 test("karriär: registret i Workern används för de säsonger det täcker, resten söks direkt", async () => {
