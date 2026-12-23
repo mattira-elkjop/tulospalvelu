@@ -27,13 +27,14 @@
 //   GET  /matches?season=&tid=[&ssid=][&tr=1]   lagets alla matcher i ett svar (tr=1: bara träningsmatcher)
 //   GET  /matches?season=&ssid=          seriens alla matcher
 //   GET  /match?season=&gid=[&fp=]       en match. Saknas den (eller är resultatet ändrat) hämtas den och sparas
+//   GET  /teams?season=                  alla lag och deras serier (sökrutan när man lägger till ett lag)
 //   GET  /match-state, POST /match-fill  bara för det nattliga jobbet (skrivningen kräver INGEST_KEY)
 
 const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 // Workerns version = hash av den här filen (med tomt värde här), skrivs av python src/filapp/build.py.
 // GET /version svarar med den, och live-check jämför med repot: så syns det om Cloudflare kör en äldre
 // kod (Workers Builds har misslyckats några gånger utan att något märktes).
-const WORKER_V = "027038a5d3a9";
+const WORKER_V = "bd2801b98425";
 
 // Bara de här interna JSON-endpointsen släpps igenom.
 const ALLOWED = new Set([
@@ -77,6 +78,7 @@ export default {
     if (path === "crawl-state" && request.method === "GET") return crawlState(env, url, json);
     if (path === "matches" && request.method === "GET") return matchesGet(env, url, json);
     if (path === "match" && request.method === "GET") return matchGet(env, url, json);
+    if (path === "teams" && request.method === "GET") return teamsGet(env, url, json);
     if (path === "match-state" && request.method === "GET") return matchState(env, url, json);
     if (path === "match-fill" && request.method === "POST") return matchFill(env, request, json);
     if (path === "breakouts" && request.method === "GET") return breakoutsGet(env, url, json);
@@ -512,6 +514,9 @@ const MATCH_SCHEMA = [
   // Läggs in för hand i Cloudflare (D1 → Console): INSERT INTO hidden (pid, at) VALUES (<spelar-ID>, 0)
   // Nästa natt tar jobbet bort spelarens rader och ID:t ur matcherna (at = när det gjordes).
   "CREATE TABLE IF NOT EXISTS hidden (pid INTEGER PRIMARY KEY, at INTEGER)",
+  // Lagregistret: en rad per serie, t = [[lag-ID, lag, förening, ort]] (scripts/teams.mjs). ssid 0 = när alla nivåer gicks igenom
+  `CREATE TABLE IF NOT EXISTS teams (season INTEGER NOT NULL, ssid INTEGER NOT NULL, lv TEXT, sn TEXT, t TEXT, at INTEGER,
+     PRIMARY KEY (season, ssid)) WITHOUT ROWID`,
 ];
 const matchReady = new WeakSet();
 async function ensureMatches(db) {
@@ -715,6 +720,15 @@ async function matchGet(env, url, json) {
   return old ? out(json, { v: MATCH_V, game: pub(old) }) : out(json, { error: "upstream" }, r.status);
 }
 
+/* GET /teams?season=   {at, series:[[ssid, nivå, serie, [[lag-ID, lag, förening, ort]]]]}. Hela listan i ett svar:
+   appen söker i den själv, så ingen sökning skickas hit. */
+async function teamsGet(env, url, json) {
+  if (!env || !env.DB) return out(json, { error: "no register" }, 404);
+  await ensureMatches(env.DB);
+  const R = (await env.DB.prepare("SELECT ssid, lv, sn, t, at FROM teams WHERE season = ? ORDER BY ssid").bind(posInt(url.searchParams.get("season"))).all()).results || [];
+  return json(`{"at":${(R.find(x => x.ssid === 0) || {}).at || 0},"series":[${R.filter(x => x.ssid).map(x => `[${x.ssid},${JSON.stringify(x.lv)},${JSON.stringify(x.sn)},${x.t}]`).join(",")}]}`, 200, { "cache-control": "no-cache" });
+}
+
 /* Bara för det nattliga jobbet.
    GET /match-state?season=        seriernas läge: [[ssid, hash, antal, ok, chk]] och doneAt = när hela säsongen senast gicks igenom
    GET /match-state?season=&ssid=  seriens matcher: [[gid, fp, at, v]]
@@ -733,6 +747,7 @@ async function matchState(env, url, json) {
    {season, game:{raden ur spelschemat}}         hämta och spara en match, svarar med matchen utan namn (p)
    {season, tv:gid}                              hämta bara händelserna från Leijonat TV till en sparad match
    {season, series:{ssid, hash, n, ok, chk}}     serien är klar (ok av chk spelare stämde mot förbundets summor)
+   {season, teams:{ssid, lv, sn, t}}             seriens lag till lagregistret
    {hidden:1}                                    spelare i spärrlistan som inte är borttagna ännu: {pids}
    {season, erase:{gid, pid}}                    ta bort spelarens ID ur en sparad match (målet och numret finns kvar)
    {hide:pid}                                    ta bort spelarens rader och markera som klar */
@@ -753,6 +768,11 @@ async function matchFill(env, request, json) {
   if (b.series) {
     const s = b.series;
     await db.prepare("INSERT OR REPLACE INTO match_series (season, ssid, hash, n, ok, chk, at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(season, I(s.ssid), STR(s.hash).slice(0, 40), I(s.n), I(s.ok), I(s.chk), now).run();
+    return out(json, { ok: true, written: 1 });
+  }
+  if (b.teams) {
+    const x = b.teams, t = (Array.isArray(x.t) ? x.t : []).filter(r => Array.isArray(r) && posInt(r[0])).map(r => [r[0], ...[1, 2, 3].map(i => STR(r[i]).slice(0, 120))]);
+    await db.prepare("INSERT OR REPLACE INTO teams (season, ssid, lv, sn, t, at) VALUES (?, ?, ?, ?, ?, ?)").bind(season, I(x.ssid), STR(x.lv).slice(0, 80), STR(x.sn).slice(0, 120), JSON.stringify(t), now).run();
     return out(json, { ok: true, written: 1 });
   }
   if (b.erase) {

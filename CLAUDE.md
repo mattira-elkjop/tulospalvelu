@@ -24,7 +24,8 @@ src/filapp/js/*.js                all logik (redigera här), slås ihop i namnor
                                     (+ Leijonat TV), 085-u11u12
                                     (U11–U12 ur laguppställningen), 090-schema
                                     (schema, jämförelser, matchförberedelse), 095-motstand (motståndarens
-                                    alla matcher, seriens uträknade spelarlista), 100-handelser, 110-dela
+                                    alla matcher, seriens uträknade spelarlista), 097-lagsok
+                                    (sök lag), 100-handelser, 110-dela
                                     (PWA, dela som bild, uppdatering), 120-scouting, 130-analys,
                                     135-info (förklaringar), 900-klick (sist: start)
 scripts/app-source.js             slår ihop js-filerna för testerna och live-check
@@ -36,6 +37,8 @@ test/register.test.mjs            karriärregistret och det nattliga jobbet (D1 
 scripts/live-check.js             daglig kontroll mot riktiga tulospalvelu (GitHub Actions)
 scripts/crawl.mjs                 nattligt jobb som fyller karriärregistret (GitHub Actions)
 scripts/matches.mjs               matchregistrets del av nattjobbet (hela matcher, kontroll mot förbundets summor)
+scripts/teams.mjs                 lagregistrets del av nattjobbet (lag, serie, förening, ort)
+test/teams.test.mjs               lagregistret och sökningen i appen
 scripts/d1-local.mjs              D1 ersatt av node:sqlite (tester och proxy/local.mjs)
 test/matches.test.mjs             matchregistret: packning, Workerns endpoints, nattjobbet
 test/app-register.test.js         appen mot Workerns riktiga kod: samma siffror med och utan registret
@@ -270,6 +273,17 @@ Egna databasen har alla spelade matcher i juniorserierna, så att appen kan läs
 - **Kontrollerat, steg 3:** 281 seriematcher + 79 träningsmatcher med händelser. 10 lag i 6 serier: samma lagdata, samma klipptider och samma klipp i klippsökningen som direkt från Leijonat TV (20 anrop → 0).
 - **Kontrollerat 2026-12-23** (riktig data, lokal databas): 434 matcher i 14 serier från säsongerna 2020–21 till 2026–27, 2 920 av 2 985 spelare exakt som förbundets summor. Av avvikelserna är 18 en match 2021 där ett lag saknar laguppställning och 42 troligen en träningsmatch som inte är avslutad i schemat. **Förbundet lägger alla en spelares matcher i serien på en rad, även när spelaren spelat för två lag i serien** (vanligt i föreningar med två lag på nivån), så `compareTotals` jämför per spelare och inte per lag. 20 lag i 6 serier: exakt samma lagdata med och utan registret. MIF U13: 20 matcher på ca 60 ms i webbläsaren (ett anrop i stället för 40).
 
+### Sök lag (`097-lagsok.js`, `scripts/teams.mjs`, 2026-12-23)
+
+Användarens önskemål: hitta ett lag att lägga till utan att känna till serien ("MIF", "MIF U13", "Kraft U12", "Seinäjoki", "S-kiekko").
+
+- **Lagregistret:** D1-tabellen `teams`, en rad per serie: nivå, serie och `[[lag-ID, lag, förening, ort]]`. Inga spelare. `GET teams?season=` ger allt i ett svar (1 826 lag i 148 serier: 118 kB, 22 kB komprimerat), och sökningen görs i appen, så inget man skriver skickas någonstans.
+- **Nattjobbet:** matchregistret hämtar ändå varje series spelschema, och lagen tas därifrån (U11–U20, N, inga extra anrop). Övriga nivåer (U9–U10, vuxna, `otherLevel`) gås igenom ungefär en gång i veckan (`teams` med ssid 0). Bara ändrade serier skrivs. Pågående och två tidigare säsonger. Träningsserier är inte med.
+- **Orten** är hallen där laget spelar flest hemmamatcher (`rinkTown`), eftersom föreningens namn ofta saknar den. Appen byter stadsdelar mot orten (`RINKS`, t.ex. Matinkylä = Espoo, Hakio = Hämeenlinna) och låter föreningens vanligaste ort gälla (U10-turneringar spelas överallt). Svenska och finska ortnamn hittar samma lag (`TOWNS`).
+- **Sökningen** (`lagFind`): alla ord ska finnas, i valfri ordning, åldersgrupp som "U13" eller "13". Exakt lagnamn först, sedan yngst till äldst. Nytt lag läggs till med ett tryck, ett lag som redan finns öppnas. Vid Byt lag visas först vad som händer.
+- Valen nivå → distrikt → serie → lag finns kvar under "Välj via nivå och serie", och är det enda som visas när registret saknar säsongen.
+- **Kontrollerat:** 148 riktiga serier (U10–U16), alla användarens exempel ger rätt lag, under 10 ms per sökning, tillägg av ett U13-lag i webbläsaren utan JS-fel. Vuxenserierna är inte provkörda.
+
 ### Installerbar app och drift
 
 - **PWA**: `manifest.webmanifest`, `sw.js` (nätet först för appen, sparad kopia utan nät, anrop till Workern cachas aldrig), ikoner i `icons/`. Registreras bara över http(s), inte när HTML-filen öppnas som fil. `navigator.storage.persist()` begärs. Rutan "Appen på hemskärmen" under Data. Android är testat av användaren, iPhone inte (ingen enhet).
@@ -328,7 +342,6 @@ Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. U1
 
 ## Idéer som inte är gjorda
 
-- **Namnsök på lag** när man lägger till ett lag (användarens önskemål 2026-12-23): sök t.ex. "MIF U13", "Kraft U12" eller "Seinäjoki", med eller utan åldersgrupp, och se lagens serier. Kräver en egen lista över lag och serier som nattjobbet uppdaterar.
 - Skott, skottprocent, tekningar och istid per spelare för U20 SM-sarja (`getsummary` har dem några dagar efter matchen, inga andra juniorserier).
 - Inmatning under matchen (skott, tekningar, vilka som är på isen) för yngre serier, om någon ber om det.
 

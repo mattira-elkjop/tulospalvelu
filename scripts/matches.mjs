@@ -49,7 +49,8 @@ export function compareTotals(T, official) {
   return r;
 }
 
-/* c = {season, now (pågående säsong), subs:[{id,name,level}], official:Map ssid → rader (eller en funktion som hämtar dem), get, fill, state, matches, timeUp, full, log, today} */
+/* c = {season, now (pågående säsong), subs:[{id,name,level}], official:Map ssid → rader (eller en funktion som hämtar dem), get, fill, state, matches, timeUp, full, log, today,
+   teams: lagregistret (scripts/teams.mjs), som får varje series matcher} */
 export async function crawlMatches(c) {
   const { season, now, subs, official } = c, cur = season === now;
   const st = { series: 0, same: 0, games: 0, again: 0, fail: 0, none: 0, left: 0, ok: 0, chk: 0, part: 0, tv: [0, 0, 0], diff: { gp: 0, g: 0, a: 0, u: 0 } };
@@ -62,6 +63,7 @@ export async function crawlMatches(c) {
     let list;
     try { const d = await c.get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }); list = (Array.isArray(d) ? d : [d]).flatMap(x => (x && x.Games) || []); }
     catch (e) { st.fail++; continue; }
+    if (c.teams) await c.teams.seen(sub, list);
     const L = list.filter(g => g.GameStatus === 2 && !g.DeniedResults && (!g.SubSerieID || g.SubSerieID === sub.id));
     const hash = "v" + MATCH_V + fnv(JSON.stringify(L.map(g => [g.GameID, gameFp(g)]).sort((a, b) => a[0] - b[0])));
     const recent = L.some(g => iso(g.GameDate) >= cut);

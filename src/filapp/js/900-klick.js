@@ -147,6 +147,8 @@ document.addEventListener("click",ev=>{
     case"tp-unlink":if(!confirmTwice("tpunlink"))break;delete s.tp;delete s.tpNext;delete s.tpAt;delete s.tpNores;delete s.tpTable;delete s.tpSeries;delete s.tpSerFp;delete s.tpSerN;s.matches.forEach(m=>{if(m.gid){m.xgid=m.gid;delete m.gid;delete m.nores}});toast(T("Säsongen är bortkopplad från tulospalvelu.","Kauden yhteys tulospalveluun on poistettu."));changed(false);break;
     case"lk-new":openLink("new");break;
     case"lk-link":openLink("link");break;
+    case"lk-pick":lagPick(d.ssid,d.tid);break;
+    case"lk-unpick":go(()=>{const L=S.link;if(L){L.pick=null;L.tid="";L.ssid="";L.teams=[]}});break;
     case"lk-cancel":go(()=>{S.link=null});break;
     case"lk-save":linkSave();break;
     /* data */
@@ -168,6 +170,7 @@ document.addEventListener("input",ev=>{
   else if(f&&t.id==="mf-rf")f.rf=t.value;
   else if(f&&t.id==="mf-ra")f.ra=t.value;
   else if(t.id==="ev-min"&&S.ev)S.ev.min=Number(t.value)||0;
+  else if(t.id==="lk-q"&&S.link){S.link.q=t.value;const r=document.getElementById("lk-res");if(r)r.innerHTML=lagHits(S.link)}
   else if(t.id==="fp-q"){S.q=t.value;const r=document.getElementById("fp-res");if(r)r.innerHTML=searchHtml()}
 });
 document.addEventListener("change",async ev=>{
@@ -191,7 +194,7 @@ document.addEventListener("change",async ev=>{
   else if(t.id==="mflt-p"){S.mflt={...(S.mflt||{}),p:t.value};t.blur();render(true)}
   else if(t.id==="ev-min"){if(S.ev)S.ev.min=Number(t.value)||0;t.blur();render(true)}
   else if(/^mf-(date|opp|rf|ra)$/.test(t.id)){t.blur()}
-  else if(/^lk-/.test(t.id)&&S.link){
+  else if(t.id!=="lk-q"&&/^lk-/.test(t.id)&&S.link){
     const L=S.link,v=t.value;t.blur();
     if(t.id==="lk-season"){L.season=Number(v);lkLoad("season")}
     else if(t.id==="lk-level"){L.level=v;if(v)lkLoad("level");else render(true)}

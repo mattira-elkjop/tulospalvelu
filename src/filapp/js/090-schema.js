@@ -184,9 +184,9 @@ function openLink(mode){
 }
 async function lkLoad(step){
   const L=S.link;if(!L)return;
-  L.err=null;L.busy=true;render(true);
+  L.err=null;L.busy=true;lkRender();
   try{
-    if(step==="season"){L.levels=await tp("helpers/getlevels",{season:L.season});L.level="";L.districts=[];L.district="";L.subs=[];L.ssid="";L.teams=[];L.tid=""}
+    if(step==="season"){L.pick=null;teamsLoad(L.season);L.levels=await tp("helpers/getlevels",{season:L.season});L.level="";L.districts=[];L.district="";L.subs=[];L.ssid="";L.teams=[];L.tid=""}
     if(step==="level"){
       L.districts=await tp("helpers/getdistricts",{season:L.season,levelId:L.level});L.subs=[];L.ssid="";L.teams=[];L.tid="";
       L.district=L.districts.length===1?String(L.districts[0].DistrictID):"";
@@ -196,7 +196,7 @@ async function lkLoad(step){
     if(step==="sub"){const r=await tp("serie/helpers/getsubserie",{season:L.season,subSerieId:L.ssid,teamid:0});L.teams=r.teams||[];L.serieId=r.serieId||0;L.subName=r.subSerieName||"";L.tid=""}
   }catch(e){L.err=e.message}
   if(S.link!==L)return;
-  L.busy=false;render(true);
+  L.busy=false;lkRender();
 }
 /* Vad som händer med det nuvarande laget när ett annat lag väljs */
 function linkNote(L){
@@ -211,16 +211,15 @@ function linkCard(){
   const opt=(arr,v,l,sel,first)=>`<option value="">${first}</option>`+arr.map(x=>`<option value="${esc(x[v])}" ${String(x[v])===String(sel)?"selected":""}>${esc(x[l])}</option>`).join("");
   const seasons=[sn,sn-1,sn-2].map(y=>({y,t:(y-1)+"–"+y}));
   return `<div class="card"><h2>${L.mode==="new"?T("Nytt lag från tulospalvelu","Uusi joukkue tulospalvelusta"):T("Koppla till tulospalvelu","Yhdistä tulospalveluun")}</h2>
-    <p class="note" style="margin:0 0 10px">${T("Välj laget som det står i tulospalvelu.leijonat.fi. Truppen hämtas och sedan alla spelade matcher.","Valitse joukkue kuten se on tulospalvelu.leijonat.fi-palvelussa. Joukkue ja pelatut ottelut haetaan.")}</p>
-    <div class="fields">
-      <label>${T("Säsong","Kausi")}<select class="in" id="lk-season">${seasons.map(x=>`<option value="${x.y}" ${String(x.y)===String(L.season)?"selected":""}>${x.t}</option>`).join("")}</select></label>
+    <p class="note" style="margin:0 0 10px">${T("Truppen och alla spelade matcher hämtas från tulospalvelu.","Joukkue ja pelatut ottelut haetaan tulospalvelusta.")}</p>
+    ${lagSearch(L,`<label>${T("Säsong","Kausi")}<select class="in" id="lk-season">${seasons.map(x=>`<option value="${x.y}" ${String(x.y)===String(L.season)?"selected":""}>${x.t}</option>`).join("")}</select></label>`,`
       <label>${T("Nivå","Taso")}<select class="in" id="lk-level" ${L.levels.length?"":"disabled"}>${opt(L.levels,"LevelID","LevelName",L.level,T("Välj nivå","Valitse taso"))}</select></label>
       <label class="wide">${T("Distrikt","Alue")}<select class="in" id="lk-district" ${L.districts.length?"":"disabled"}>${opt(L.districts,"DistrictID","DistrictName",L.district,T("Välj distrikt","Valitse alue"))}</select></label>
       <label class="wide">${T("Serie","Sarja")}<select class="in" id="lk-sub" ${L.subs.length?"":"disabled"}>${opt(L.subs,"subSerieId","subSerieName",L.ssid,T("Välj serie","Valitse sarja"))}</select></label>
       <label class="wide">${T("Lag","Joukkue")}<select class="in" id="lk-team" ${L.teams.length?"":"disabled"}>${opt(L.teams,"TeamID","TeamAbbrv",L.tid,T("Välj lag","Valitse joukkue"))}</select></label>
-    </div>
+    `)}
     ${linkNote(L)}${L.busy?`<p class="note">${T("Hämtar…","Haetaan…")}</p>`:""}${L.err?`<p class="warn">${esc(L.err)}</p>`:""}
-    <p style="display:flex;gap:8px;margin:12px 0 0"><button class="btn primary" data-a="lk-save" ${L.tid&&!L.busy?"":"disabled"}>${L.mode==="new"?T("Skapa och hämta","Luo ja hae"):T("Koppla och hämta","Yhdistä ja hae")}</button><button class="btn" data-a="lk-cancel">${T("Avbryt","Peruuta")}</button></p></div>`;
+    <p style="display:flex;gap:8px;margin:12px 0 0">${L.tid||L.level||!lagSearchOn(L)?`<button class="btn primary" data-a="lk-save" ${L.tid&&!L.busy?"":"disabled"}>${L.mode==="new"?T("Skapa och hämta","Luo ja hae"):T("Koppla och hämta","Yhdistä ja hae")}</button>`:""}<button class="btn" data-a="lk-cancel">${T("Avbryt","Peruuta")}</button></p></div>`;
 }
 async function linkSave(){
   const L=S.link;if(!L||!L.tid)return;

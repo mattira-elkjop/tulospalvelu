@@ -25,6 +25,7 @@
 import { pathToFileURL } from "node:url";
 import { gameLines, boxLines, protoGames, gameFp } from "./protocol.mjs";
 import { crawlMatches, eraseHidden } from "./matches.mjs";
+import { teamStore, otherLevel, WEEK } from "./teams.mjs";
 import { roleOf, quarterOf, levelTotals, levelSeasons, buildNorms, seasonPct, ppTable, breakouts, levelAge, OLD_LAST, OLD_V, MATCH_V } from "../proxy/worker.js";
 
 const WORKER = (process.env.WORKER || "https://tulospalvelu-proxy.matti-rantakangas.workers.dev/").replace(/\/*$/, "/");
@@ -129,11 +130,35 @@ export async function crawl(opts = {}) {
     }
   };
   const saveQuota = async () => { const n = today(); quota.saved = st.written; await post429("match-fill", { season: 2000, series: { ssid: quota.day, n } }); };
-  const matchPhase = async (season, subs, official) => {
-    try { await crawlMatches({ season, now, subs, official, log, timeUp, full, today: opts.today, get, fill: b => post429("match-fill", b), state: q => getKey("match-state", q), matches: q => getKey("matches", q) }); }
+  /* Lagregistret: pågående och de två senaste säsongerna (de som går att välja i appen) */
+  const teamReg = async season => {
+    if (season < now - 2) return null;
+    try { const have = await getKey("teams", { season }); return { at: have.at, ...teamStore({ season, have, fill: b => post429("match-fill", b) }) }; }
+    catch (e) { if (e.status !== 404) throw e; return null; }
+  };
+  const matchPhase = async (season, subs, official, teams) => {
+    try { await crawlMatches({ season, now, subs, official, teams: teams && { seen: (sub, L) => practice(sub.level) ? null : teams.seen(sub, L) }, log, timeUp, full, today: opts.today, get, fill: b => post429("match-fill", b), state: q => getKey("match-state", q), matches: q => getKey("matches", q) }); }
     // En äldre Worker utan matchregistret: resten av jobbet ska fungera ändå
     catch (e) { if (e.status !== 404) throw e; log("Matchregistret finns inte i Workern ännu, hoppas över"); }
   };
+
+  /* Lagen på de nivåer som matchregistret inte har (U9–U10, vuxna): ungefär en gång i veckan */
+  async function teamPhase(season, teams) {
+    let fail = 0;
+    if (Date.now() - teams.at > WEEK && !full()) {
+      try {
+        const { subs } = await listSubs(season, n => !junior(n) && otherLevel(n));
+        for (const sub of subs) {
+          if (timeUp() || full()) { fail++; break; }
+          try { const d = await get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }); await teams.seen(sub, (Array.isArray(d) ? d : [d]).flatMap(x => (x && x.Games) || [])); }
+          catch (e) { if (e.ingest) throw e; fail++; }
+        }
+        // Enstaka fel får vänta en vecka, annars skulle en trasig serie göra att allt hämtas varje natt
+        if (!timeUp() && !full() && fail <= 3) await post429("match-fill", { season, teams: { ssid: 0, t: [] } });
+      } catch (e) { if (e.ingest) throw e; fail++; }
+    }
+    log(`Lagregistret ${season}: ${teams.st.n} serier, ${teams.st.saved} sparade` + (fail ? `, ${fail} fel` : ""));
+  }
 
   const nFull = opts.full ?? FULL;
   let later = null; // nästa säsongs percentiler, om genombrotten väntar på den här säsongens
@@ -267,7 +292,9 @@ export async function crawl(opts = {}) {
       const one = new Set([...hashOf.keys()].filter(id => cntOf(hashOf, id) === 1));
       for (const r of mem) if (one.has(r.ssid)) { if (!off.has(r.ssid)) off.set(r.ssid, []); off.get(r.ssid).push([r.pid, r.tid, r.team, r.gp, r.g, r.a, r.u]); }
       const tr = await listSubs(season, practice).catch(() => { log("Träningsnivåerna kunde inte hämtas"); return { subs: [] }; });
-      await matchPhase(season, [...subs, ...tr.subs], off);
+      const teams = await teamReg(season);
+      await matchPhase(season, [...subs, ...tr.subs], off, teams);
+      if (teams) await teamPhase(season, teams);
     }
   }
   /* Matchregistrets historik, en säsong i taget bakåt */
@@ -276,7 +303,8 @@ export async function crawl(opts = {}) {
     try {
       if ((await getKey("match-state", { season })).doneV === "v" + MATCH_V) continue;
       const subs = [...(await listSubs(season)).subs, ...(await listSubs(season, practice)).subs];
-      await crawlMatches({ season, now, subs, log, timeUp: pause, full, today: opts.today, get, fill: b => post429("match-fill", b), state: q => getKey("match-state", q), matches: q => getKey("matches", q),
+      const teams = await teamReg(season);
+      await crawlMatches({ season, now, subs, teams: teams && { seen: (sub, L) => practice(sub.level) ? null : teams.seen(sub, L) }, log, timeUp: pause, full, today: opts.today, get, fill: b => post429("match-fill", b), state: q => getKey("match-state", q), matches: q => getKey("matches", q),
         official: async ssid => compact((await get("helpers/getplayers", { season, subSerieId: ssid, type: 0, teamid: 0, nop: 9999, lang: "fi" })).Players) });
     } catch (e) { if (e.ingest) throw e; if (e.status === 404) break; log(`Matcher ${season}: avbrutet (${e.message}), fortsätter nästa gång`); }
   }
