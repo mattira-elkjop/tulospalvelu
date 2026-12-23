@@ -272,16 +272,30 @@ async function clipsLoad(id){
       (Array.isArray(d)?d:[]).flatMap(l=>l.Games||[]).filter(g=>(g.HomeTeam===q.tid||g.AwayTeam===q.tid)&&g.GameStatus===2&&!g.DeniedResults)
         .forEach(g=>{if(!games.some(o=>o.gid===g.GameID))games.push({gid:g.GameID,season:q.season,tid:q.tid,gp:q.gp,date:normDate(g.GameDate),h:g.HomeTeamAbbrv||"",a:g.AwayTeamAbbrv||"",own:g.HomeTeam===q.tid?"h":"a",sn:g.SubSerieName||q.sn||""})});
     }
+    /* Vårt register vet vilka matcher spelaren var uttagen till och har Leijonat TV:s händelser. Matcher som
+       spelaren inte var med i söks inte, och träningsmatcherna kommer med. Det som saknas söks som förut. */
+    const reg=new Map(),my=Number(id);
+    for(const k of uniq(src.map(q=>q.season+":"+q.tid))){
+      const [season,tid]=k.split(":").map(Number);
+      for(const r of (await regMatches({season,tid})).values()){
+        const p=await regOpen(r);if(!p)continue;
+        const inIt=p.ro.some(L=>L.some(x=>x[0]===my)),u=unpackGame(p),g=u.g;
+        reg.set(r.gid,{inIt:inIt||!p.ro.some(L=>L.length),lt:u.lt});
+        if(r.tr&&inIt&&!games.some(o=>o.gid===r.gid))games.push({gid:r.gid,season,tid,gp:0,date:g.GameDate,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,own:g.HomeTeam===tid?"h":"a",sn:T("Träning","Harjoitusottelu")});
+      }
+    }
+    games=games.filter(g=>!reg.has(g.gid)||reg.get(g.gid).inIt);
     games.sort((a,b)=>b.date.localeCompare(a.date));
     if(per==="5"||per==="10"){const n=Number(per),k={};games=games.filter(g=>(k[g.tid]=(k[g.tid]||0)+1)<=n||g.gp>0&&g.gp<=n)}
     nG=games.length;let k=0;const me=String(id);
     await pool(games,3,async g=>{
       try{
-        const bs=await ltvGet("broadcast/",{"external-broadcast-id":g.gid,season:g.season,"page-size":24});
-        const b=(Array.isArray(bs)?bs:[]).find(o=>String(o.extId)===String(g.gid)&&!o.cancelled),ss=b&&Date.parse(b.streamStart);
+        const lt=(reg.get(g.gid)||{}).lt||await ltvFetch(g.gid,g.season);
+        if(!lt)throw new Error(T("Leijonat TV svarade inte.","Leijonat TV ei vastannut."));
+        const b=lt.b,ss=b&&Date.parse(b.streamStart);
         if(b&&ss){
           nB++;
-          const evs=await ltvGet("match-event",{"broadcast-id":b.id,"site-id":"FIHA"}),t=ltvTimes(evs,ss);
+          const evs=lt.evs,t=ltvTimes(evs,ss);
           /* Ett rättat mål ligger kvar som en egen händelse med samma målskytt och registreringstid (se ltvDedup) */
           const pidOf=e=>String((e.actionPlayer||{}).extId||""),L=Array.isArray(evs)?evs:[];
           const old=e=>e.eventType==="GOAL"&&L.some(o=>o!==e&&o.eventType==="GOAL"&&o.timeStamp===e.timeStamp&&o.teamType===e.teamType&&pidOf(o)===pidOf(e)&&Number(o.extId)>Number(e.extId));

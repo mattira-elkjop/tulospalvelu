@@ -24,7 +24,7 @@
 //   GET  /norms, /pline-totals  bara för det nattliga jobbet (kräver INGEST_KEY)
 //
 // Matchregistret (samma databas, se "Matchregistret" längst ner): hela matcher utan namn
-//   GET  /matches?season=&tid=[&ssid=]   lagets alla matcher i ett svar
+//   GET  /matches?season=&tid=[&ssid=][&tr=1]   lagets alla matcher i ett svar (tr=1: bara träningsmatcher)
 //   GET  /matches?season=&ssid=          seriens alla matcher
 //   GET  /match?season=&gid=[&fp=]       en match. Saknas den (eller är resultatet ändrat) hämtas den och sparas
 //   GET  /match-state, POST /match-fill  bara för det nattliga jobbet (skrivningen kräver INGEST_KEY)
@@ -33,7 +33,7 @@ const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 // Workerns version = hash av den här filen (med tomt värde här), skrivs av python src/filapp/build.py.
 // GET /version svarar med den, och live-check jämför med repot: så syns det om Cloudflare kör en äldre
 // kod (Workers Builds har misslyckats några gånger utan att något märktes).
-const WORKER_V = "569fd5c58fe4";
+const WORKER_V = "383ae81a9288";
 
 // Bara de här interna JSON-endpointsen släpps igenom.
 const ALLOWED = new Set([
@@ -501,7 +501,7 @@ async function ingest(env, request, json) {
 export const MATCH_V = 1; // höj när packGame ändras: det nattliga jobbet hämtar om matcherna
 const MATCH_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS matches (season INTEGER NOT NULL, gid INTEGER NOT NULL, ssid INTEGER, d TEXT, h INTEGER, a INTEGER,
-     fp TEXT, v INTEGER, hash TEXT, at INTEGER, z TEXT, PRIMARY KEY (season, gid)) WITHOUT ROWID`,
+     fp TEXT, v INTEGER, hash TEXT, at INTEGER, tr INTEGER, tv INTEGER, z TEXT, PRIMARY KEY (season, gid)) WITHOUT ROWID`, // tr = träningsmatch, tv = TV_*
   "CREATE INDEX IF NOT EXISTS matches_h ON matches (season, h)",
   "CREATE INDEX IF NOT EXISTS matches_a ON matches (season, a)",
   "CREATE INDEX IF NOT EXISTS matches_s ON matches (season, ssid)",
@@ -535,7 +535,7 @@ export function metaOf(rep) {
 /* Samma fingeravtryck som appens tpFp */
 export const matchFp = g => [g.GameStatus, g.HomeGoals, g.AwayGoals, g.FinishedType].join("-");
 /* Match utan namn. Bara uppräknade fält tas med, så ett nytt fält hos tulospalvelu kan aldrig följa med av misstag. */
-export function packGame(g, rep, sum, hidden) {
+export function packGame(g, rep, sum, hidden, lt) {
   const T = [g.HomeTeam, g.AwayTeam], side = id => (id === T[0] ? 0 : id === T[1] ? 1 : -1);
   const ps = (rep && rep.PeriodSummary) || {}, col = (a, k) => (Array.isArray(a) ? a : []).map(x => STR((x || {})[k]));
   const goals = v => (typeof v === "number" ? v : -1); // -1 = ställningen saknas (0 klipps bort i slutet av raden)
@@ -560,8 +560,35 @@ export function packGame(g, rep, sum, hidden) {
       gk: (rep.GoalkeeperSummary || []).map(t => [STR(t.TeamName), (t.TeamGoalkeepers || []).map(k => [I(k.GkJersey), (k.GkSaves || []).map(x => [I(x.Period), I(x.Saves)])])]) }
       : { pg: H.map((x, i) => [I(x), I(A[i])]) }),
     ro: [ro(sum && sum.HomeTeamGameRoster), ro(sum && sum.AwayTeamGameRoster)],
+    ...(lt === undefined ? {} : { lt: hideLtv(lt, hidden) }),
   };
 }
+/* Leijonat TV:s mål och utvisningar till en match, utan namn: 0 = ingen sändning, annars
+   {b: sändningens id, ss: start (ms), ev: [[g|u, sida, period, matchsekund, registrerad (ms efter start), spelar-ID, [assist-ID], extId, längd, orsak]]}.
+   Behövs för klippens starttider och för U11–U12, där protokollet är dolt. Uträkningen görs i appen (ltvTimes, ltvTimeline). */
+export function packLtv(b, evs) {
+  const ss = Date.parse(b.streamStart) || 0, K = { GOAL: "g", PENALTY: "u" };
+  return { b: STR(b.id), ss, ev: (Array.isArray(evs) ? evs : []).filter(e => e && K[e.eventType] && (e.teamType === "HOME" || e.teamType === "AWAY")).map(e =>
+    trim0([K[e.eventType], e.teamType === "HOME" ? 0 : 1, I(e.period), I(e.timeInSecs), (Date.parse(e.timeStamp) || 0) - ss, I((e.actionPlayer || {}).extId),
+      (e.assistingPlayers || []).map(x => I(x.extId)), I(e.extId), I(e.durationInSecs), e.eventType === "PENALTY" ? STR(e.name) : ""])) };
+}
+const hideLtv = (lt, hidden) => (lt && hidden && hidden.size ? { ...lt, ev: lt.ev.map(e => [...e.slice(0, 5), hidden.has(e[5]) ? 0 : e[5], (e[6] || []).map(x => (hidden.has(x) ? 0 : x)), ...e.slice(7)]) } : lt);
+const LTV = "https://api.livearenasports.com/";
+/* undefined = Leijonat TV svarade inte (provas igen av det nattliga jobbet) */
+async function fetchLtv(gid, season) {
+  const get = async (path, q) => {
+    const r = await fetch(LTV + path + "?" + new URLSearchParams(q), { headers: { "site-id": "FIHA", accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error("ltv " + r.status);
+    const d = await r.json();
+    if (!Array.isArray(d)) throw new Error("ltv");
+    return d;
+  };
+  try {
+    const b = (await get("broadcast/", { "external-broadcast-id": gid, season, "page-size": 24 })).find(x => String(x.extId) === String(gid) && !x.cancelled);
+    return b ? packLtv(b, await get("match-event", { "broadcast-id": b.id, "site-id": "FIHA" })) : 0;
+  } catch (e) { return undefined; }
+}
+const tvOf = p => (p.lt === undefined ? 0 : p.lt ? 2 : 1); // kolumnen tv: 0 = svarade inte, 1 = ingen sändning, 2 = sändning
 /* Tillbaka till tulospalvelus form (utan namn): {g, rep, sum}. Samma kod finns i appen (075-register.js). */
 export function unpackGame(p) {
   const m = p.m, T = [m.h[0], m.a[0]], KG = { s: "GK_start", c: "GK_change", o: "GK_out", i: "GK_in", t: "Timeout" };
@@ -585,7 +612,10 @@ export function unpackGame(p) {
   } : null;
   const ro = (L, tid) => ({ Players: (L || []).map(x => ({ PersonID: x[0], TeamID: tid, JerseyNr: x[1] || 0, RoleAbbrv: x[2] || "", Goals: x[3] || 0, Assists: x[4] || 0, PenMin: x[5] || 0, GA: x[6] || 0, Saves: x[7] || 0,
     Shots: x[8] || 0, WinFO: x[9] || 0, LossFO: x[10] || 0, Toi: x[11] || 0, Shifts: x[12] || 0, TimeOnIce: x[13] || 0 })) });
-  return { g, rep, sum: { HomeTeamGameRoster: ro(p.ro[0], T[0]), AwayTeamGameRoster: ro(p.ro[1], T[1]) } };
+  const lt = p.lt === undefined ? undefined : !p.lt ? { b: null, evs: [] } : { b: { id: p.lt.b, streamStart: p.lt.ss ? new Date(p.lt.ss).toISOString() : null }, evs: p.lt.ev.map(e => ({
+    eventType: e[0] === "g" ? "GOAL" : "PENALTY", teamType: e[1] ? "AWAY" : "HOME", period: e[2] || 0, timeInSecs: e[3] || 0, timeStamp: new Date(p.lt.ss + (e[4] || 0)).toISOString(),
+    actionPlayer: { extId: String(e[5] || "") }, assistingPlayers: (e[6] || []).map(x => ({ extId: String(x) })), extId: String(e[7] || ""), durationInSecs: e[8] || 0, name: e[9] || "" })) };
+  return { g, rep, sum: { HomeTeamGameRoster: ro(p.ro[0], T[0]), AwayTeamGameRoster: ro(p.ro[1], T[1]) }, lt };
 }
 const fnv1 = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 /* gzip + base64: raden skickas som den är till appen, som packar upp den (Workern gör inget tungt vid läsning) */
@@ -619,24 +649,28 @@ async function fillGame(db, season, gid, sched, old) {
     meta = m ? { ...(sched || {}), ...m } : sched;
   }
   if (!meta || I(meta.GameID) !== gid || meta.GameStatus !== 2 || meta.DeniedResults) return { status: 404, written: 0 };
-  const s = await upGet("game/helpers/getsummary", { gameid: gid, season, subSerieId: meta.SubSerieID, gamelength: I(meta.GameEffTime) });
+  let [s, lt] = await Promise.all([upGet("game/helpers/getsummary", { gameid: gid, season, subSerieId: meta.SubSerieID, gamelength: I(meta.GameEffTime) }), fetchLtv(gid, season)]);
   if (s.status !== 200) return { status: s.status, written: 0 };
-  const p = packGame(meta, rep, s.d, await hiddenSet(db)), txt = JSON.stringify(p), hash = fnv1(txt), fp = matchFp(meta), now = Date.now();
+  // Svarade inte Leijonat TV behålls de händelser som redan finns
+  if (lt === undefined && old && old.tv) try { lt = JSON.parse(await unzip(old.z)).lt; } catch (e) { lt = undefined; }
+  const p = packGame(meta, rep, s.d, await hiddenSet(db), lt), txt = JSON.stringify(p), hash = fnv1(txt), fp = matchFp(meta), now = Date.now();
   if (old && old.hash === hash && old.fp === fp && old.v === MATCH_V) {
     const r = await db.prepare("UPDATE matches SET at = ? WHERE season = ? AND gid = ?").bind(now, season, gid).run();
     return { status: 200, p, row: { ...old, at: now }, written: (r.meta && r.meta.rows_written) || 1, same: 1 };
   }
-  const row = { gid, ssid: p.m.ss, d: p.m.d, h: p.m.h[0], a: p.m.a[0], fp, v: MATCH_V, hash, at: now, z: await zip(txt) };
-  const r = await db.prepare(`INSERT INTO matches (season, gid, ssid, d, h, a, fp, v, hash, at, z) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (season, gid) DO UPDATE SET ssid = excluded.ssid, d = excluded.d, h = excluded.h, a = excluded.a, fp = excluded.fp, v = excluded.v, hash = excluded.hash, at = excluded.at, z = excluded.z`)
-    .bind(season, gid, row.ssid, row.d, row.h, row.a, fp, MATCH_V, hash, now, row.z).run();
+  const row = { gid, ssid: p.m.ss, d: p.m.d, h: p.m.h[0], a: p.m.a[0], fp, v: MATCH_V, hash, at: now, tr: isPractice(p.m.lv) ? 1 : 0, tv: tvOf(p), z: await zip(txt) };
+  const r = await db.prepare(`INSERT INTO matches (season, gid, ssid, d, h, a, fp, v, hash, at, tr, tv, z) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (season, gid) DO UPDATE SET ssid = excluded.ssid, d = excluded.d, h = excluded.h, a = excluded.a, fp = excluded.fp, v = excluded.v, hash = excluded.hash, at = excluded.at, tr = excluded.tr, tv = excluded.tv, z = excluded.z`)
+    .bind(season, gid, row.ssid, row.d, row.h, row.a, fp, MATCH_V, hash, now, row.tr, row.tv, row.z).run();
   return { status: 200, p, row, written: (r.meta && r.meta.rows_written) || 4 };
 }
-const ROW = "gid, ssid, d, fp, v, at, z";
-const pub = r => ({ gid: r.gid, ssid: r.ssid, d: r.d, fp: r.fp, v: r.v, at: r.at, z: r.z });
+/* Förbundets nivåer för träningsmatcher heter "Harjoitusottelut, U15" osv. */
+export const isPractice = lv => /^\s*harj/i.test(String(lv || ""));
+const ROW = "gid, ssid, d, fp, v, at, tr, z", FULLROW = ROW + ", hash, tv";
+const pub = r => ({ gid: r.gid, ssid: r.ssid, d: r.d, fp: r.fp, v: r.v, at: r.at, ...(r.tr ? { tr: 1 } : {}), z: r.z });
 const posInt = v => { const n = Number(v); return v !== null && v !== "" && Number.isInteger(n) && n > 0 ? n : 0; };
 
-/* GET /matches : lagets eller seriens alla matcher. Bara läsning, inga anrop till tulospalvelu. */
+/* GET /matches : lagets eller seriens alla matcher (tr=1: bara träningsmatcherna). Bara läsning, inga anrop till tulospalvelu. */
 async function matchesGet(env, url, json) {
   if (!env || !env.DB) return out(json, { error: "no register" }, 404);
   const q = k => posInt(url.searchParams.get(k)), season = q("season"), tid = q("tid"), ssid = q("ssid");
@@ -648,6 +682,7 @@ async function matchesGet(env, url, json) {
     : env.DB.prepare(`SELECT ${ROW} FROM matches WHERE season = ? AND ssid = ?`).bind(season, ssid);
   let L = (await st.all()).results || [];
   if (tid && ssid) L = L.filter(x => x.ssid === ssid);
+  if (q("tr")) L = L.filter(x => x.tr);
   L.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.gid - b.gid));
   return out(json, { v: MATCH_V, games: L.map(pub) });
 }
@@ -661,7 +696,7 @@ async function matchGet(env, url, json) {
   const season = posInt(url.searchParams.get("season")), gid = posInt(url.searchParams.get("gid")), fp = url.searchParams.get("fp") || "";
   if (!season || !gid) return out(json, { error: "season, gid" }, 400);
   await ensureMatches(env.DB);
-  const old = await env.DB.prepare("SELECT gid, ssid, d, fp, v, at, z, hash FROM matches WHERE season = ? AND gid = ?").bind(season, gid).first();
+  const old = await env.DB.prepare("SELECT " + FULLROW + " FROM matches WHERE season = ? AND gid = ?").bind(season, gid).first();
   const age = old ? Date.now() - old.at : Infinity;
   const need = !old || ((fp && fp !== old.fp) || old.v !== MATCH_V ? age > RETRY_MS : Date.now() - Date.parse(old.d) < RECENT_MS && age > REFRESH_MS);
   if (!need) return out(json, { v: MATCH_V, game: pub(old) });
@@ -672,11 +707,13 @@ async function matchGet(env, url, json) {
 
 /* Bara för det nattliga jobbet.
    GET /match-state?season=        seriernas läge: [[ssid, hash, antal, ok, chk]] och doneAt = när hela säsongen senast gicks igenom
-   GET /match-state?season=&ssid=  seriens matcher: [[gid, fp, at, v]] */
+   GET /match-state?season=&ssid=  seriens matcher: [[gid, fp, at, v]]
+   GET /match-state?season=&tv=1   matcher där Leijonat TV inte svarade, högst 500: [gid] */
 async function matchState(env, url, json) {
   if (!env || !env.DB) return out(json, { error: "no register" }, 404);
   await ensureMatches(env.DB);
   const season = posInt(url.searchParams.get("season")), ssid = posInt(url.searchParams.get("ssid"));
+  if (url.searchParams.get("tv")) return out(json, { gids: ((await env.DB.prepare("SELECT gid FROM matches WHERE season = ? AND tv = 0 ORDER BY gid DESC LIMIT 500").bind(season).all()).results || []).map(x => x.gid) });
   if (ssid) return out(json, { v: MATCH_V, games: ((await env.DB.prepare("SELECT gid, fp, at, v FROM matches WHERE season = ? AND ssid = ?").bind(season, ssid).all()).results || []).map(x => [x.gid, x.fp, x.at, x.v]) });
   const [a, b] = await env.DB.batch([env.DB.prepare("SELECT ssid, hash, n, ok, chk, at FROM match_series WHERE season = ?").bind(season), env.DB.prepare("SELECT COUNT(*) AS n FROM matches WHERE season = ?").bind(season)]);
   const all = (a.results || []).find(x => x.ssid === 0); // ssid 0 = hela säsongen genomgången
@@ -684,6 +721,7 @@ async function matchState(env, url, json) {
 }
 /* POST /match-fill (nyckeln krävs):
    {season, game:{raden ur spelschemat}}         hämta och spara en match, svarar med matchen utan namn (p)
+   {season, tv:gid}                              hämta bara händelserna från Leijonat TV till en sparad match
    {season, series:{ssid, hash, n, ok, chk}}     serien är klar (ok av chk spelare stämde mot förbundets summor)
    {hidden:1}                                    spelare i spärrlistan som inte är borttagna ännu: {pids}
    {season, erase:{gid, pid}}                    ta bort spelarens ID ur en sparad match (målet och numret finns kvar)
@@ -712,13 +750,25 @@ async function matchFill(env, request, json) {
     if (!pid || !r) return out(json, { error: "game" }, 400);
     const p = JSON.parse(await unzip(r.z));
     p.ro = p.ro.map(L => L.map(x => (x[0] === pid ? [0, ...x.slice(1)] : x)));
+    if (p.lt) p.lt = hideLtv(p.lt, new Set([pid]));
     const txt = JSON.stringify(p);
     await db.prepare("UPDATE matches SET z = ?, hash = ? WHERE season = ? AND gid = ?").bind(await zip(txt), fnv1(txt), season, I(b.erase.gid)).run();
     return out(json, { ok: true, written: 1 });
   }
+  if (posInt(b.tv)) {
+    const r = await db.prepare("SELECT z FROM matches WHERE season = ? AND gid = ?").bind(season, b.tv).first();
+    if (!r) return out(json, { error: "game" }, 400);
+    const lt = await fetchLtv(b.tv, season);
+    if (lt === undefined) return out(json, { ok: true, written: 0, tv: 0 });
+    const p = JSON.parse(await unzip(r.z));
+    p.lt = hideLtv(lt, await hiddenSet(db));
+    const txt = JSON.stringify(p);
+    await db.prepare("UPDATE matches SET z = ?, hash = ?, tv = ? WHERE season = ? AND gid = ?").bind(await zip(txt), fnv1(txt), tvOf(p), season, b.tv).run();
+    return out(json, { ok: true, written: 1, tv: tvOf(p) });
+  }
   const gid = posInt(b.game && b.game.GameID);
   if (!gid) return out(json, { error: "game" }, 400);
-  const old = await db.prepare("SELECT gid, ssid, d, fp, v, at, z, hash FROM matches WHERE season = ? AND gid = ?").bind(season, gid).first();
+  const old = await db.prepare("SELECT " + FULLROW + " FROM matches WHERE season = ? AND gid = ?").bind(season, gid).first();
   const r = await fillGame(db, season, gid, b.game, old);
-  return out(json, r.status === 200 ? { ok: true, written: r.written, same: r.same || 0, p: r.p } : { error: "upstream" }, r.status);
+  return out(json, r.status === 200 ? { ok: true, written: r.written, same: r.same || 0, tv: tvOf(r.p), p: r.p } : { error: "upstream" }, r.status);
 }

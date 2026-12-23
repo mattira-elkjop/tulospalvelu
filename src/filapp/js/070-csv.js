@@ -91,7 +91,7 @@ function parseImport(text){
     if(!k){W(line,"match utan nyckel hoppades över","ottelu ilman tunnistetta ohitettiin");return}
     const mt=g(r,"matchtyp");
     const m={id:uid(),date:normDate(g(r,"datum")),opp:g(r,"motstandare"),players:ids(s,g(r,"spelare_nr"),line),ts:++n,type:/^serie[0-3]$/.test(mt)?"serie":(["serie","tr","cup"].includes(mt)?mt:"tr")};
-    const gid=parseInt(g(r,"tp_id"),10);if(gid>0){m.gid=gid;m.type="serie";if(mt==="serie0"||mt==="serie3")m.nores=true;if(mt==="serie3")m.small=1}
+    const gid=parseInt(g(r,"tp_id"),10);if(gid>0){m.gid=gid;m.type=mt==="tr"?"tr":"serie";if(mt==="serie0"||mt==="serie3")m.nores=true;if(mt==="serie3")m.small=1}
     const rm=g(r,"resultat").match(/^(\d+)\s*[-–]\s*(\d+)$/);if(rm){if((mt==="serie1"||mt==="serie2")&&m.gid){if(mt==="serie1")m.nostats=true;else m.box=[];m.ores=[Number(rm[1]),Number(rm[2])]}else m.res=[Number(rm[1]),Number(rm[2])]}
     s.matches.push(m);s._mk.set(k,m);
   });

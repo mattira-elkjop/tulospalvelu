@@ -4,14 +4,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const SRC = require("../scripts/app-source.js")();
-const EXPOSE = `;globalThis.API={S,cur,sync,tpSync,computeStats,score,setMid,viewMatch,sheetNames,viewData,ltvStale,setLang:v=>{LANG=v},get D(){return D}};`;
+const EXPOSE = `;globalThis.API={S,cur,sync,tpSync,computeStats,score,setMid,viewMatch,sheetNames,viewData,ltvStale,ltvLoad,clipsLoad,toCSV,parseImport,mtype,fMatches,teamStats,viewLista,resolveConflict,SC,setLang:v=>{LANG=v},get D(){return D}};`;
 const TID = 100, OPP = 200, SEASON = 2027;
 const P = (id, first, last, nr, role = "KP", o = {}) => ({ PersonID: id, PlayerID: id, FirstName: first, LastName: last, JerseyNr: nr, RoleAbbrv: role, DateOfBirth: "2013-01-01", Goals: 0, Assists: 0, PenMin: 0, GA: "", Saves: "", ...o });
 const OWN = [P(1, "Testi", "ALFA", 5, "OL"), P(2, "Testi", "BETA", 11, "VP"), P(3, "Testi", "GAMMA", 90, "MV")];
 const THEM = [P(21, "Vieras", "YKSI", 33), P(22, "Vieras", "KAKSI", 1, "MV")];
 
 /* n matcher, varannan hemma. Match 3 är nyss spelad, match 4 har en lånad spelare i vårt lag. */
-function world() {
+function world(o = {}) {
   const games = [], rep = {}, sum = {}, today = new Date().toISOString().slice(0, 10).split("-").reverse().join(".");
   for (let i = 1; i <= 6; i++) {
     const home = i % 2 === 1, H = home ? TID : OPP, A = home ? OPP : TID, own = [...OWN], date = i === 3 ? today : `0${i}.10.2026`;
@@ -33,13 +33,28 @@ function world() {
       GoalkeeperSummary: [{ TeamName: "Hem", TeamGoalkeepers: [{ GkName: "GAMMA Testi", GkJersey: 90, GkSaves: [{ Period: 0, Saves: 9 }] }] }, { TeamName: "Borta", TeamGoalkeepers: [{ GkName: "KAKSI Vieras", GkJersey: 1, GkSaves: [{ Period: 0, Saves: 12 }] }] }] };
     sum[1000 + i] = { HomeTeamGameRoster: { Players: home ? own : THEM }, AwayTeamGameRoster: { Players: home ? THEM : own } };
   }
+  /* En träningsmatch i en egen serie: finns inte i lagets spelschema */
+  if (o.practice) {
+    const g = { ...games[0], GameID: 1900, SubSerieID: 90, SubSerieName: "Harjoitusottelut U13", LevelName: "Harjoitusottelut, U13", GameDate: "20.09.2026" };
+    rep[1900] = JSON.parse(JSON.stringify(rep[1001])); Object.assign(rep[1900].GamesUpdate[0], { Id: 1900, SubSerieID: 90, SubSerieName: g.SubSerieName, LevelName: g.LevelName, StartDate: g.GameDate }); sum[1900] = sum[1001];
+    return { games, rep, sum, practice: g };
+  }
   return { games, rep, sum };
+}
+/* Leijonat TV: alla matcher sänds, målet och utvisningen av spelare 2 */
+const ltvCalls = { n: 0 };
+function ltv(u) {
+  ltvCalls.n++;
+  if (/broadcast\//.test(u.pathname)) { const id = u.searchParams.get("external-broadcast-id"); return [{ id: "s" + id, extId: id, streamStart: "2026-10-01T09:00:00.000Z" }]; }
+  const E = (eventType, timeInSecs, reg, pid, as = []) => ({ eventType, teamType: "HOME", period: 1, timeInSecs, timeStamp: new Date(Date.parse("2026-10-01T09:00:00Z") + reg * 1000).toISOString(), extId: String(timeInSecs), actionPlayer: { extId: String(pid), lastName: "ALFA" }, assistingPlayers: as.map(x => ({ extId: String(x) })) });
+  return [E("GOAL", 100, 700, 1, [2]), E("PENALTY", 1000, 1900, 2), E("GOAL", 2500, 4000, 2)];
 }
 
 async function setup(o = {}) {
   const { default: worker } = await import("../proxy/worker.js"), { localD1 } = await import("../scripts/d1-local.mjs");
-  const W = world(), up = [], kv = new Map(), env = { DB: o.noDb ? undefined : localD1(), INGEST_KEY: "k", TP_CACHE: { get: async k => kv.get(k) ?? null, put: async (k, v) => void kv.set(k, v) } };
+  const W = world(o), up = [], kv = new Map(), env = { DB: o.noDb ? undefined : localD1(), INGEST_KEY: "k", TP_CACHE: { get: async k => kv.get(k) ?? null, put: async (k, v) => void kv.set(k, v) } };
   globalThis.fetch = async url => { // tulospalvelu, som Workern ser den
+    if (/livearena/.test(url)) return new Response(JSON.stringify(ltv(new URL(url))));
     const u = new URL(url), p = u.pathname.slice(1), id = u.searchParams.get("gameid"); up.push(p + (id ? ":" + id : ""));
     const b = p === "helpers/getgames" ? [{ Games: W.games }] : p === "helpers/getteamserieroster" ? { Players: OWN } : p === "gamereport/getgamereportdata" ? W.rep[id] : p === "game/helpers/getsummary" ? W.sum[id]
       : p === "serie/helpers/getsubserie" ? { playerStatistics: false, showStandings: false, winPoints: 2, serieId: 9 } : null;
@@ -52,11 +67,11 @@ async function setup(o = {}) {
       localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) }, navigator: { language: "sv", userAgent: "" }, location: { protocol: "https:", hostname: "x", origin: "https://x" },
       window: { scrollY: 0, scrollTo() {} }, document: { querySelector: () => el, addEventListener() {}, activeElement: null, body: { classList: { toggle() {} } }, documentElement: {}, title: "", getElementById: () => null, createElement: () => ({}) },
       setTimeout: () => 0, clearTimeout() {},
-      fetch: async (url, init) => { const u = new URL(url), p = u.pathname.slice(1); calls.push(p + (u.searchParams.get("gid") || u.searchParams.get("gameid") ? ":" + (u.searchParams.get("gid") || u.searchParams.get("gameid")) : "")); if (/livearena/.test(url)) return { ok: true, status: 200, json: async () => [] }; return wcall(p + u.search, init); } };
+      fetch: async (url, init) => { const u = new URL(url), p = u.pathname.slice(1); calls.push(p + (u.searchParams.get("gid") || u.searchParams.get("gameid") ? ":" + (u.searchParams.get("gid") || u.searchParams.get("gameid")) : "")); if (/livearena/.test(url)) { const b = ltv(u); return { ok: true, status: 200, json: async () => b }; } return wcall(p + u.search, init); } };
     vm.createContext(ctx); vm.runInContext(SRC + EXPOSE, ctx);
     const A = ctx.API; A.cur().tp = { season: SEASON, ssid: 1, tid: TID, serieId: 9 }; A.calls = calls; return A;
   };
-  const fillAll = async ids => { for (const g of W.games) if (!ids || ids.includes(g.GameID)) await wcall("match-fill", { method: "POST", headers: { "x-ingest-key": "k" }, body: JSON.stringify({ season: SEASON, game: g }) }); };
+  const fillAll = async ids => { for (const g of [...W.games, ...(W.practice ? [W.practice] : [])]) if (!ids || ids.includes(g.GameID)) await wcall("match-fill", { method: "POST", headers: { "x-ingest-key": "k" }, body: JSON.stringify({ season: SEASON, game: g }) }); };
   return { W, up, env, kv, app, fillAll, wcall };
 }
 /* Lagets data utan slumpade ID:n, så att två hämtningar kan jämföras */
@@ -64,7 +79,7 @@ function norm(A, names = true) {
   const s = A.cur(), id = new Map(); s.players.forEach(p => id.set(p.id, "p" + p.tpid)); s.matches.forEach(m => id.set(m.id, "m" + m.gid));
   const J = x => JSON.parse(JSON.stringify(x, (k, v) => (typeof v === "string" && id.has(v) ? id.get(v) : v)));
   const drop = ({ id: _, ...x }) => x, blank = sh => { const x = JSON.parse(JSON.stringify(sh)); delete x.nn; if (!names) { x.refs = []; x.ev.forEach(e => { e.n = ""; [e.a1, e.a2].forEach(a => a && (a[1] = "")); }); x.gk.forEach(q => (q.n = "")); } return x; };
-  return J({ pm: s.pm, table: s.tpTable, players: s.players.map(drop).sort((a, b) => a.tpid - b.tpid), matches: s.matches.map(drop).map(m => ({ ...m, sheet: blank(m.sheet) })).sort((a, b) => a.gid - b.gid), goals: s.goals.map(drop), ga: s.ga.map(drop), pens: s.pens.map(drop) });
+  return J({ pm: s.pm, table: s.tpTable, players: s.players.map(drop).sort((a, b) => a.tpid - b.tpid), matches: s.matches.map(drop).map(({ ltv, ...m }) => ({ ...m, sheet: blank(m.sheet) })).sort((a, b) => a.gid - b.gid), goals: s.goals.map(drop), ga: s.ga.map(drop), pens: s.pens.map(drop) });
 }
 
 test("samma kod: unpackGame i appen och i Workern", () => {
@@ -76,7 +91,7 @@ test("registret ger exakt samma lagdata som tulospalvelu, i ett anrop i stället
   const w = await setup(), live = w.app({ old: true });
   await live.tpSync(false);
   assert.equal(live.cur().matches.length, 6);
-  assert.ok(live.calls.every(c => !/^match/.test(c)), "webbläsare utan uppackning använder tulospalvelu direkt");
+  assert.ok(live.calls.every(c => !/^match/.test(c)) && live.S.excl, "webbläsare utan uppackning använder tulospalvelu direkt");
   await w.fillAll(); w.up.length = 0;
   const A = w.app(); await A.tpSync(false);
   assert.deepEqual(norm(A, false), norm(live, false));
@@ -130,11 +145,53 @@ test("utan register, med gammalt format eller annat resultat hämtas matcherna f
   assert.deepEqual([...C.score(C.cur().matches.find(m => m.gid === 1001))], [3, 1]);
   // Hämta om hela säsongen går alltid direkt till tulospalvelu
   C.calls.length = 0; await C.tpSync(true);
-  assert.ok(!C.calls.some(c => /^match/.test(c))); assert.equal(C.calls.filter(c => /getgamereportdata/.test(c)).length, 6);
+  assert.ok(!C.calls.some(c => /^match:/.test(c))); assert.equal(C.calls.filter(c => /getgamereportdata/.test(c)).length, 6);
 });
 
 test("inställningar: hur uppgifterna hanteras, på båda språken", async () => {
   const A = (await setup()).app();
   assert.match(A.viewData(), /Så hanteras uppgifterna[\s\S]*inga namn/);
   A.setLang("fi"); assert.match(A.viewData(), /Näin tietoja käsitellään[\s\S]*ei nimiä/);
+});
+
+test("klipptiderna kommer ur registret, desamma som direkt från Leijonat TV", async () => {
+  const w = await setup(); await w.fillAll();
+  const A = w.app(); await A.tpSync(false);
+  const m = A.cur().matches.find(x => x.gid === 1001), live = await A.ltvLoad(m, SEASON);
+  assert.equal(m.ltv.id, "s1001"); assert.deepEqual({ ...m.ltv.t }, { ...live.t }); assert.equal(m.ltv.v, live.v);
+  assert.ok(!A.ltvStale(m), "inget nytt anrop när matchen öppnas");
+});
+
+test("träningsmatcher: hämtas ur registret som matchtyp Träning, och ett val om egen match finns samma dag", async () => {
+  const w = await setup({ practice: 1 }); await w.fillAll();
+  const A = w.app(); await A.tpSync(false);
+  const T = () => A.cur().matches.filter(m => m.type === "tr");
+  assert.equal(A.cur().matches.length, 7); assert.equal(T().length, 1);
+  assert.deepEqual([...A.score(T()[0])], [2, 1]); assert.ok(T()[0].ltv.id);
+  // Matchtypsfiltret: alla, bara serie eller bara träning, för spelarna och för laget
+  const goals = t => { A.S.ftype = t; const ms = A.fMatches(); return [ms.length, A.computeStats(ms).reduce((n, r) => n + r.g, 0), A.teamStats(ms).gp ?? ms.length]; };
+  assert.deepEqual(goals("all"), [7, 14, 7]); assert.deepEqual(goals("serie"), [6, 12, 6]); assert.deepEqual(goals("tr"), [1, 2, 1]);
+  assert.match(A.viewLista(), /Matchtyp[\s\S]*Träning/); A.S.ftype = "all";
+  A.calls.length = 0; await A.tpSync(false); assert.equal(T().length, 1);
+  assert.deepEqual(A.calls.filter(c => /^match/.test(c)), ["match:1003", "matches"]);
+  await A.tpSync(true); assert.equal(T().length, 1, "Hämta om hela säsongen"); assert.equal(A.cur().matches.length, 7);
+  const csv = A.parseImport(A.toCSV()), I = csv.seasons.find(s => s.tp).matches.find(m => m.gid === 1900);
+  assert.equal(I.type, "tr");
+  const B = w.app(); B.cur().matches.push({ id: "egen", date: "2026-09-20", opp: "Borta", type: "tr", players: [], ts: 1 });
+  await B.tpSync(false);
+  assert.equal(B.S.conflicts.length, 1); assert.equal(B.cur().matches.filter(m => m.gid === 1900).length, 0);
+  B.resolveConflict(0, "tp"); assert.equal(B.cur().matches.filter(m => m.type === "tr").length, 1); assert.equal(B.cur().matches.find(m => m.type === "tr").gid, 1900);
+});
+
+test("klippsökning ur registret: samma klipp utan anrop till Leijonat TV, bara matcher spelaren var med i, och träningsmatcher", async () => {
+  const w = await setup({ practice: 1 });
+  const O = w.app({ old: true }); await O.tpSync(false); await O.clipsLoad(9); // spelare 9 var bara med i match 1004
+  const slim = L => JSON.parse(JSON.stringify(L.filter(c => c.gid !== 1900).map(c => [c.gid, c.k, c.gt, c.sec, c.b, c.w])));
+  await O.clipsLoad(2); const live = slim(O.SC[2].clips.list);
+  assert.equal(live.length, 18); // 3 klipp i 6 matcher
+  await w.fillAll(); const A = w.app(); await A.tpSync(false); ltvCalls.n = 0;
+  await A.clipsLoad(2);
+  assert.equal(ltvCalls.n, 0); assert.deepEqual(slim(A.SC[2].clips.list), live);
+  assert.equal(A.SC[2].clips.list.filter(c => c.gid === 1900).length, 3); assert.equal(A.SC[2].clips.n, 7);
+  await A.clipsLoad(9); assert.equal(A.SC[9].clips.n, 1, "bara matchen spelaren var uttagen till");
 });

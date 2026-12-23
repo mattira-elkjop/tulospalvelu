@@ -248,7 +248,7 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
   - Verifierat mot riktig data: en MIF-spelares 10 senaste matcher gav 4 klipp, vilket stämmer med protokollen (1 mål, 2 assist, 1 utvisning).
 - **Spelschema** (`scheduleCard`, `icsText`): alla kommande matcher (`s.tpNext`), kalenderfil (.ics, iCalendar med VTIMEZONE Europe/Helsinki, heldag när tid saknas) per match eller för hela schemat.
 
-### Matchregistret (hela matcher i D1, steg 1–2, 2026-12-23)
+### Matchregistret (hela matcher i D1, steg 1–3, 2026-12-23)
 
 Egna databasen har alla spelade matcher i juniorserierna, så att appen kan läsa ett lags säsong i ett anrop. **Inga namn sparas**: bara spelar-ID, tröjnummer och siffror. Namnen kommer från tulospalvelu genom Workerns KV-cache (30 dagar, försvinner av sig själva när ingen frågar).
 
@@ -257,7 +257,11 @@ Egna databasen har alla spelade matcher i juniorserierna, så att appen kan läs
 - **Nattjobbet** (`scripts/matches.mjs`, `matchPhase` i `crawl.mjs`): bara serier vars matchlista ändrats, färska matcher (3 dagar) en gång till. Jämför summor per spelare med förbundets egna och skriver antal i loggen. Skrivgränsen per dygn delas mellan alla körningar.
 - **Spärrlistan:** ska en spelare inte finnas i registret, kör i D1-konsolen `INSERT INTO hidden (pid, at) VALUES (<spelar-ID>, 0)`. Workern slutar visa spelaren direkt, och nästa natt raderas raderna.
 - **Appen** (`075-register.js`): `tpSync` läser `matches` en gång när fler än en match ska hämtas, färska och saknade med `match` (tre åt gången). Går inte matchen att använda (`regGame`: inget register, annat resultat än i schemat, okänt format, en spelare i laget som appen saknar namn på) hämtas den från tulospalvelu som förut. "Hämta om hela säsongen" går alltid direkt till tulospalvelu. Motståndarens och domarnas namn: `sheet.nn`, `sheetNames` när matchen öppnas, sparas sedan i telefonen.
-- **Kontrollerat 2026-12-23** (riktig data, lokal databas): 281 matcher i 8 serier, 1 435 av 1 464 spelare exakt som förbundets summor (resten: förbundet räknar troligen med en träningsmatch på samma nivå, eller uppställning och protokoll som inte stämmer med varandra). 20 lag i 6 serier: exakt samma lagdata med och utan registret. MIF U13: 20 matcher på ca 60 ms i webbläsaren (ett anrop i stället för 40).
+- **Klipptider** (`lt` i formatet, `packLtv`, `fetchLtv`): Workern hämtar Leijonat TV:s mål och utvisningar samtidigt som matchen (två anrop till, högst 8 s) och sparar dem utan namn. `unpackGame(p).lt` = `{b, evs}` i samma form som `ltvFetch`, så `ltvTimes` och `ltvTimeline` är oförändrade. Kolumnen `tv`: 0 = svarade inte (nattjobbet provar igen med `{season, tv:gid}`, ger upp efter fem fel i rad), 1 = inte sänd, 2 = händelser finns. Svarar Leijonat TV inte behålls händelserna som redan finns. `m.ltv` fylls vid hämtningen (`regLtv`), annars när matchen öppnas som förut. **Inte kontrollerat:** om Leijonat TV svarar på anrop från Cloudflare (gör den inte det hämtar appen direkt, som förut).
+- **Klippsökningen** (`clipsLoad`) läser lagens matcher ur registret: bara matcher där spelaren var uttagen söks, "senaste 5" är alltså spelarens egna matcher, och träningsmatcherna kommer med. Matcher som saknas i registret söks direkt som förut.
+- **Träningsmatcher:** förbundets nivåer "Harjoitusottelut, U15" osv. (`isPractice`, `practice` i crawl.mjs, 2 321 spelade i U11–U18 hösten 2026) har protokoll, även för U11–U12, och samma lag-ID som i seriespelet, men syns inte i lagets spelschema. De finns i registret med `tr = 1` (`matches?tr=1`). `regPractice` i `tpSync` lägger in dem som låsta matcher med `type:"tr"` (`g.tr`), med samma krockval som andra matcher. De följer matchtypsfiltret: Alla (standard, inräknade), Serie (utan) eller Träning (bara dem), i listorna, Laget och på spelarsidan. Karriären räknar bara seriematcher. En nyspelad träningsmatch syns först efter nattens körning.
+- **Kontrollerat, steg 3:** 281 seriematcher + 79 träningsmatcher med händelser. 10 lag i 6 serier: samma lagdata, samma klipptider och samma klipp i klippsökningen som direkt från Leijonat TV (20 anrop → 0).
+- **Kontrollerat 2026-12-23** (riktig data, lokal databas): 281 matcher i 8 serier, 1 435 av 1 464 spelare exakt som förbundets summor (resten: för några lag räknar förbundets lista en match till som inte finns i lagets spelschema, orsaken är okänd men det är inte träningsmatcherna, och ett fåtal rader där uppställning och protokoll inte stämmer med varandra). 20 lag i 6 serier: exakt samma lagdata med och utan registret. MIF U13: 20 matcher på ca 60 ms i webbläsaren (ett anrop i stället för 40).
 
 ### Installerbar app och drift
 
@@ -317,6 +321,7 @@ Stickprov U13 lohko 3b: 7 av 8 spelade matcher hade sändning och händelser. U1
 
 ## Idéer som inte är gjorda
 
+- **Namnsök på lag** när man lägger till ett lag (användarens önskemål 2026-12-23): sök t.ex. "MIF U13", "Kraft U12" eller "Seinäjoki", med eller utan åldersgrupp, och se lagens serier. Kräver en egen lista över lag och serier som nattjobbet uppdaterar.
 - Skott, skottprocent, tekningar och istid per spelare för U20 SM-sarja (`getsummary` har dem några dagar efter matchen, inga andra juniorserier).
 - Inmatning under matchen (skott, tekningar, vilka som är på isen) för yngre serier, om någon ber om det.
 

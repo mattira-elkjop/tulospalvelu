@@ -36,10 +36,21 @@ function upstream(id, o = {}) {
 const sched = (id, o = {}) => ({ GameID: id, SubSerieID: o.ssid || 77, SubSerieName: "Testserie", LevelName: "U13 Valkoinen", GameDate: o.date || "10.10.2026", GameTime: "12:30:00", HomeTeam: 1, AwayTeam: 2, HomeTeamAbbrv: "Hem", AwayTeamAbbrv: "Borta",
   HomeGoals: o.hg ?? 2, AwayGoals: o.ag ?? 1, GameStatus: o.status ?? 2, FinishedType: 1, GameEffTime: 2700, RinkName: "Testhallen", Spectator: 20, DeniedStats: o.ds || 0, DeniedResults: 0 });
 
+/* Leijonat TV: ltv.map gid → händelser. Namn finns i svaren, precis som på riktigt. */
+const ltvAnswer = (ltv, u) => {
+  ltv.n++;
+  if (ltv.down) return new Response("nej", { status: 503 });
+  if (/broadcast\//.test(u.pathname)) { const id = Number(u.searchParams.get("external-broadcast-id")); return new Response(JSON.stringify(ltv.map.has(id) ? [{ id: "s" + id, extId: String(id), streamStart: "2026-10-10T09:30:00.250Z", homeTeam: { name: "HEMLIGNAMN" } }] : [])); }
+  return new Response(JSON.stringify(ltv.map.get(Number(u.searchParams.get("broadcast-id").slice(1)))));
+};
+const LTV = [["GOAL", "HOME", 1, 100, "09:33:01.123", 107, [108]], ["PENALTY", "HOME", 2, 1000, "09:55:00.000", 107, []], ["GOAL", "AWAY", 2, 1300, "10:02:00.500", 209, []], ["CLOCK", "HOME", 2, 1300, "10:02:00.500", 209, []]]
+  .map(([eventType, teamType, period, timeInSecs, t, pid, as], i) => ({ id: "x" + i, extId: String(900 + i), eventType, teamType, period, timeInSecs, timeStamp: "2026-10-10T" + t + "Z", name: eventType === "PENALTY" ? "Koukkaaminen" : undefined,
+    actionPlayer: { extId: String(pid), firstName: "Testi", lastName: "HEMLIGNAMN" }, assistingPlayers: as.map(x => ({ extId: String(x), lastName: "HEMLIGNAMN" })) }));
 /* Worker + fejkad tulospalvelu. games: Map gid → {rep, sum}, fail: gid → statuskod */
 function setup() {
-  const env = { DB: localD1(), INGEST_KEY: KEY }, games = new Map(), fail = new Map(), calls = [];
+  const env = { DB: localD1(), INGEST_KEY: KEY }, games = new Map(), fail = new Map(), calls = [], ltv = { map: new Map(), down: false, n: 0 };
   globalThis.fetch = async url => {
+    if (/livearenasports/.test(url)) return ltvAnswer(ltv, new URL(url));
     const u = new URL(url), id = Number(u.searchParams.get("gameid")); calls.push(u.pathname.slice(1) + ":" + id);
     if (fail.has(id)) return new Response("nej", { status: fail.get(id) });
     const x = games.get(id), none = { GamesUpdate: null, GameLogsUpdate: null };
@@ -47,7 +58,7 @@ function setup() {
   };
   const call = (path, init) => worker.fetch(new Request("https://proxy.test/" + path, init), env, { waitUntil: p => p });
   const fill = (body, key = KEY) => call("match-fill", { method: "POST", headers: { "x-ingest-key": key }, body: JSON.stringify(body) });
-  return { env, games, fail, calls, call, fill, get: async p => (await call(p)).json() };
+  return { env, games, fail, calls, ltv, call, fill, get: async p => (await call(p)).json() };
 }
 const open = async x => JSON.parse(await unzip(x.z));
 const dump = env => JSON.stringify(["matches", "match_series"].map(t => env.DB.raw.prepare("SELECT * FROM " + t).all()));
@@ -199,7 +210,7 @@ test("spärrlistan: spelaren tas bort ur registret och kommer inte tillbaka", as
   const M = totals([u]); assert.equal(M.has("107|1"), false); assert.equal(compareTotals(M, [[108, 1, "Hem", 1, 2, 1, 0]]).ok, 1);
 });
 
-import { crawl, nightStart } from "../scripts/crawl.mjs";
+import { crawl, nightStart, practice } from "../scripts/crawl.mjs";
 test("nattligt jobb: hela kedjan sparar matcherna, och en andra start samma natt gör inte om pågående säsong", async () => {
   const s = setup(); s.games.set(1, upstream(1));
   let calls = [];
@@ -232,4 +243,56 @@ test("nattligt jobb: hela kedjan sparar matcherna, och en andra start samma natt
   assert.ok(calls.includes("helpers/getgames"), "nästa natt");
   assert.equal(new Date(nightStart(Date.parse("2026-12-23T06:00:00Z"))).toISOString(), "2026-12-22T21:00:00.000Z");
   assert.equal(new Date(nightStart(Date.parse("2026-12-23T21:30:00Z"))).toISOString(), "2026-12-23T21:00:00.000Z");
+});
+
+test("Leijonat TV: händelserna sparas utan namn, och kommer tillbaka i samma form", async () => {
+  const w = setup(); w.games.set(1, upstream(1)); w.games.set(2, upstream(2)); w.ltv.map.set(1, LTV);
+  const a = (await w.get("match?season=2027&gid=1")).game, b = (await w.get("match?season=2027&gid=2")).game;
+  assert.ok(!/HEMLIG|Testi /i.test(JSON.stringify(await open(a))));
+  const u = unpackGame(await open(a)).lt;
+  assert.deepEqual(u.b, { id: "s1", streamStart: "2026-10-10T09:30:00.250Z" });
+  assert.deepEqual(u.evs.map(e => [e.eventType, e.teamType, e.period, e.timeInSecs, e.timeStamp, e.actionPlayer.extId, e.assistingPlayers.map(x => x.extId), e.extId, e.name]),
+    LTV.slice(0, 3).map(e => [e.eventType, e.teamType, e.period, e.timeInSecs, e.timeStamp, e.actionPlayer.extId, e.assistingPlayers.map(x => x.extId), e.extId, e.name || ""]));
+  assert.deepEqual(unpackGame(await open(b)).lt, { b: null, evs: [] }, "ingen sändning");
+});
+
+test("Leijonat TV svarar inte: matchen sparas ändå, sparade händelser behålls, och nattjobbet kompletterar", async () => {
+  const w = setup(); for (const id of [1, 2]) { w.games.set(id, upstream(id)); w.ltv.map.set(id, LTV); }
+  await w.fill({ season: SEASON, game: sched(1) });
+  w.ltv.down = true;
+  assert.equal((await (await w.fill({ season: SEASON, game: sched(2) })).json()).tv, 0);
+  w.games.set(1, upstream(1, { hg: 3 })); await w.fill({ season: SEASON, game: sched(1, { hg: 3 }) });
+  const g1 = (await w.get("matches?season=2027&tid=1")).games;
+  assert.equal(unpackGame(await open(g1[0])).lt.evs.length, 3, "händelserna finns kvar fast matchen skrevs om");
+  assert.equal(unpackGame(await open(g1[1])).lt, undefined);
+  assert.deepEqual(await w.get("match-state?season=2027&tv=1"), { gids: [2] });
+  assert.equal((await (await w.fill({ season: SEASON, tv: 2 })).json()).tv, 0);
+  w.ltv.down = false; w.calls.length = 0;
+  assert.equal((await (await w.fill({ season: SEASON, tv: 2 })).json()).tv, 2);
+  assert.equal(w.calls.length, 0, "inga anrop till tulospalvelu");
+  assert.deepEqual((await w.get("match-state?season=2027&tv=1")).gids, []);
+  // spärrlistan gäller även händelserna
+  w.env.DB.raw.exec("INSERT INTO hidden (pid, at) VALUES (107, 5)"); await w.fill({ season: SEASON, tv: 1 });
+  const p = await open((await w.get("matches?season=2027&tid=1")).games[0]);
+  assert.ok(!JSON.stringify(p.lt).includes("107")); assert.ok(JSON.stringify(p.lt).includes("108"));
+  await w.fill({ season: SEASON, erase: { gid: 1, pid: 108 } });
+  assert.ok(!JSON.stringify(await open((await w.get("matches?season=2027&tid=1")).games[0])).includes("108"));
+});
+
+test("nattligt jobb: är Leijonat TV nere provas bara fem matcher till, och serien blir ändå klar", async () => {
+  const w = setup(), list = []; for (let i = 1; i <= 9; i++) { w.games.set(i, upstream(i)); list.push(sched(i)); }
+  w.ltv.down = true; const log = [];
+  const run = () => crawlMatches({ season: SEASON, now: SEASON, subs: [{ id: 77 }], get: async () => [{ Games: list }], fill: async b => (await w.fill(b)).json(), state: q => w.get("match-state?" + new URLSearchParams(q)), matches: q => w.get("matches?" + new URLSearchParams(q)), timeUp: () => false, full: () => false, log: x => log.push(x) });
+  await run(); assert.equal(w.ltv.n, 9 + 5); assert.match(log[0], /9 utan svar/);
+  for (let i = 1; i <= 9; i++) w.ltv.map.set(i, LTV);
+  w.ltv.down = false; w.calls.length = 0; await run();
+  assert.match(log[1], /9 kompletterade/); assert.equal(w.calls.length, 0);
+});
+
+test("träningsnivåer: känns igen, sparas märkta och kan hämtas för sig", async () => {
+  assert.deepEqual(["Harjoitusottelut, U15", "Harjoitusottelut, N12", "Harjoitusottelut, U20", "Harjoitusottelut, Mestis", "Harjoitusottelut, II-V divisioona", "U15 AA"].map(practice), [true, true, true, false, false, false]);
+  const w = setup(), x = upstream(5, { ssid: 90 }); x.rep.GamesUpdate[0].LevelName = "Harjoitusottelut, U13"; w.games.set(5, x); w.games.set(1, upstream(1));
+  await w.fill({ season: SEASON, game: { ...sched(5, { ssid: 90 }), LevelName: "Harjoitusottelut, U13" } }); await w.fill({ season: SEASON, game: sched(1) });
+  assert.deepEqual((await w.get("matches?season=2027&tid=1&tr=1")).games.map(g => [g.gid, g.tr]), [[5, 1]]);
+  assert.equal((await w.get("matches?season=2027&tid=1")).games.length, 2);
 });

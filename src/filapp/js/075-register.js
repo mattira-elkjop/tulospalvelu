@@ -33,7 +33,10 @@ function unpackGame(p) {
   } : null;
   const ro = (L, tid) => ({ Players: (L || []).map(x => ({ PersonID: x[0], TeamID: tid, JerseyNr: x[1] || 0, RoleAbbrv: x[2] || "", Goals: x[3] || 0, Assists: x[4] || 0, PenMin: x[5] || 0, GA: x[6] || 0, Saves: x[7] || 0,
     Shots: x[8] || 0, WinFO: x[9] || 0, LossFO: x[10] || 0, Toi: x[11] || 0, Shifts: x[12] || 0, TimeOnIce: x[13] || 0 })) });
-  return { g, rep, sum: { HomeTeamGameRoster: ro(p.ro[0], T[0]), AwayTeamGameRoster: ro(p.ro[1], T[1]) } };
+  const lt = p.lt === undefined ? undefined : !p.lt ? { b: null, evs: [] } : { b: { id: p.lt.b, streamStart: p.lt.ss ? new Date(p.lt.ss).toISOString() : null }, evs: p.lt.ev.map(e => ({
+    eventType: e[0] === "g" ? "GOAL" : "PENALTY", teamType: e[1] ? "AWAY" : "HOME", period: e[2] || 0, timeInSecs: e[3] || 0, timeStamp: new Date(p.lt.ss + (e[4] || 0)).toISOString(),
+    actionPlayer: { extId: String(e[5] || "") }, assistingPlayers: (e[6] || []).map(x => ({ extId: String(x) })), extId: String(e[7] || ""), durationInSecs: e[8] || 0, name: e[9] || "" })) };
+  return { g, rep, sum: { HomeTeamGameRoster: ro(p.ro[0], T[0]), AwayTeamGameRoster: ro(p.ro[1], T[1]) }, lt };
 }
 async function regOpen(row){
   try{const p=row&&row.v===REG_V&&row.z?JSON.parse(await unzipB64(row.z)):null;return p&&p.v===REG_V?p:null}catch(e){return null}
@@ -62,9 +65,24 @@ async function regGame(s,g,row){
     const own=l.TeamId===s.tp.tid,L=[...(own?[l.ScorerJersey,l.FirstAssistJersey,l.SecondAssistJersey,l.Jersey,l.GoalkeeperJersey]:[]),...(l.Type==="Goal"?tpNrs(own?l.Plus:l.Minus):[])];
     if(L.some(n=>Number(n)>0&&!nrs.has(Number(n))))return null;
   }
-  u.sum.slim=1;
+  u.sum.slim=1;u.at=row.at;
   return u;
 }
+/* Lagets träningsmatcher (förbundets nivåer "Harjoitusottelut") ligger i egna serier och syns inte i lagets
+   spelschema, men registret känner till dem. Ger [{g, rg}] där g är spelschemats rad (g.tr = 1) och rg den
+   uppackade matchen, eller null om den måste hämtas från tulospalvelu. */
+async function regPractice(s,season,tid,have){
+  const out=[];
+  for(const r of (have||await regMatches({season,tid,tr:1})).values()){
+    if(!r.tr)continue;
+    const p=await regOpen(r);if(!p||!p.ev)continue;
+    const g={...unpackGame(p).g,tr:1};
+    if(g.HomeTeam===tid||g.AwayTeam===tid)out.push({g,rg:await regGame(s,g,r)});
+  }
+  return out.sort((a,b)=>String(a.g.GameDate).localeCompare(String(b.g.GameDate)));
+}
+/* Leijonat TV:s videotider ur registret, i samma form som ltvLoad ger. at = när registret hämtade dem. */
+const regLtv=(rg,at)=>{const b=rg.lt.b,ss=b&&Date.parse(b.streamStart);return ss?{at,id:b.id,v:LTV_V,t:ltvTimes(rg.lt.evs,ss)}:{at}};
 /* Motståndarens och domarnas namn i en match som kommit ur registret (sheet.nn). Hämtas när matchen öppnas,
    genom Workerns cache, och bara en gång. Misslyckas det visas numren, och nästa gång provas det igen. */
 const nmBusy=new Set(),nmTried=new Map();

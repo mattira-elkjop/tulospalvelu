@@ -48,7 +48,7 @@ export function compareTotals(T, official) {
 /* c = {season, now (pågående säsong), subs:[{id,name,level}], official:Map ssid → rader, get, fill, state, matches, timeUp, full, log, today} */
 export async function crawlMatches(c) {
   const { season, now, subs, official } = c, cur = season === now;
-  const st = { series: 0, same: 0, games: 0, again: 0, fail: 0, left: 0, ok: 0, chk: 0, part: 0, diff: { gp: 0, g: 0, a: 0, u: 0 } };
+  const st = { series: 0, same: 0, games: 0, again: 0, fail: 0, left: 0, ok: 0, chk: 0, part: 0, tv: [0, 0, 0], diff: { gp: 0, g: 0, a: 0, u: 0 } };
   const cut = new Date((c.today ?? Date.now()) - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
   const have = new Map(((await c.state({ season })).series || []).map(x => [x[0], x[1]]));
   for (let i = 0; i < subs.length; i++) {
@@ -68,7 +68,7 @@ export async function crawlMatches(c) {
       const o = got.get(g.GameID), again = o && o[1] === gameFp(g) && o[3] === MATCH_V;
       if (again && !(iso(g.GameDate) >= cut && Date.now() - o[2] > 6 * 36e5)) continue;
       if (c.timeUp() || c.full()) { whole = false; break; }
-      try { const r = await c.fill({ season, game: { ...slim(g), SubSerieID: sub.id } }); if (again) { if (!r.same) st.again++; } else st.games++; }
+      try { const r = await c.fill({ season, game: { ...slim(g), SubSerieID: sub.id } }); if (again) { if (!r.same) st.again++; } else { st.games++; st.tv[r.tv || 0]++; } }
       catch (e) { if (e.ingest) throw e; whole = false; st.fail++; }
     }
     if (!whole) { st.part++; continue; }
@@ -83,10 +83,16 @@ export async function crawlMatches(c) {
     await c.fill({ season, series: { ssid: sub.id, hash, n: L.length, ok: k.ok, chk: k.chk } });
     st.series++;
   }
+  // Leijonat TV svarade inte: bara händelserna hämtas igen. Fem fel i rad = tjänsten är nere (eller stängd för oss).
+  const again = st.games || st.series || st.same ? (await c.state({ season, tv: 1 })).gids || [] : [];
+  for (let i = 0, bad = 0; i < again.length && bad < 5 && !c.timeUp() && !c.full(); i++) {
+    const tv = (await c.fill({ season, tv: again[i] })).tv; bad = tv ? 0 : bad + 1; if (tv) st.late = (st.late || 0) + 1;
+  }
   // Alla serier genomgångna utan fel: ssid 0 markerar när (match-state svarar med doneAt)
   if (!st.left && !st.part && !st.fail && subs.length) await c.fill({ season, series: { ssid: 0, hash: "v" + MATCH_V, n: subs.length, ok: st.ok, chk: st.chk } });
   c.log(`Matcher ${season}: ${st.games} nya eller ändrade, ${st.again} rättade i efterhand, ${st.series} serier klara, ${st.same} oförändrade` +
     (st.part ? `, ${st.part} påbörjade` : "") + (st.left ? `, ${st.left} serier kvar till nästa gång` : "") + `, ${st.fail} fel` +
+    (st.games ? `. Leijonat TV: ${st.tv[2]} med händelser, ${st.tv[1]} inte sända, ${st.tv[0]} utan svar` : "") + (st.late ? `, ${st.late} kompletterade` : "") +
     (st.chk ? `. Kontroll mot förbundets summor: ${st.ok} av ${st.chk} spelare stämmer exakt (avvikelser: matcher ${st.diff.gp}, mål ${st.diff.g}, assist ${st.diff.a}, utvisningar ${st.diff.u})` : ""));
   return st;
 }
@@ -101,7 +107,7 @@ export async function eraseHidden(c) {
       const [season, tid] = t.split(":").map(Number);
       for (const x of (await c.matches({ season, tid })).games || []) {
         const p = JSON.parse(await unzip(x.z));
-        if (p.ro.some(L => L.some(r => r[0] === pid))) await c.fill({ season, erase: { gid: x.gid, pid } });
+        if (p.ro.some(L => L.some(r => r[0] === pid)) || (p.lt && p.lt.ev.some(e => e[5] === pid || (e[6] || []).includes(pid)))) await c.fill({ season, erase: { gid: x.gid, pid } });
       }
     }
     await c.fill({ hide: pid });

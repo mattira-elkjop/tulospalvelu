@@ -43,6 +43,8 @@ export const seasonNow = (d = new Date()) => (d.getUTCMonth() >= 4 ? d.getUTCFul
 /* Senaste klockan 21 UTC (23–24 finsk tid), då kvällens matcher är slut: nattens körning räknas därifrån */
 export const nightStart = t => { const d = new Date(t); d.setUTCHours(21, 0, 0, 0); return d.getTime() > t ? d.getTime() - 864e5 : d.getTime(); };
 export const junior = name => { const m = String(name || "").match(/^[UN]\s?(\d+)/i); return !!m && +m[1] >= MIN_U && +m[1] <= MAX_U; };
+/* Förbundets träningsnivåer ("Harjoitusottelut, U15"): har protokoll men ingen statistik. Bara i matchregistret. */
+export const practice = name => { const m = String(name || "").match(/^\s*harj\S*,?\s*[UN]\s?(\d+)/i); return !!m && +m[1] >= MIN_U && +m[1] <= MAX_U; };
 export const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 // [pid, tid, lag, matcher, mål, assist, utv.min, födelseår, position F/D/G, födelsekvartal 1–4]. Födelsedatumet sparas aldrig.
 export const compact = players => (players || []).map(p => [p.PlayerID, p.TeamID, p.TeamAbbrv, p.PlayerGames || 0, p.PlayerGoals || 0, p.PlayerAssists || 0, p.PlayerPenaltyMin || 0, Number(p.Yob) || 0, roleOf(p.RoleAbbrv), quarterOf(p.DateOfBirth)]);
@@ -96,8 +98,8 @@ export async function crawl(opts = {}) {
   }
 
   /* Säsongens juniornivåer och alla deras serier */
-  async function listSubs(season) {
-    const levels = ((await get("helpers/getlevels", { season })) || []).filter(l => junior(l.LevelName));
+  async function listSubs(season, want = junior) {
+    const levels = ((await get("helpers/getlevels", { season })) || []).filter(l => want(l.LevelName));
     const subs = [];
     for (const l of levels) {
       if (timeUp()) break;
@@ -257,7 +259,8 @@ export async function crawl(opts = {}) {
       const off = new Map();
       const one = new Set([...hashOf.keys()].filter(id => cntOf(hashOf, id) === 1));
       for (const r of mem) if (one.has(r.ssid)) { if (!off.has(r.ssid)) off.set(r.ssid, []); off.get(r.ssid).push([r.pid, r.tid, r.team, r.gp, r.g, r.a, r.u]); }
-      await matchPhase(season, subs, off);
+      const tr = await listSubs(season, practice).catch(() => { log("Träningsnivåerna kunde inte hämtas"); return { subs: [] }; });
+      await matchPhase(season, [...subs, ...tr.subs], off);
     }
   }
   if (opts.matches !== false && st.written > quota.saved) await saveQuota().catch(e => { if (e.status !== 404) throw e; });
