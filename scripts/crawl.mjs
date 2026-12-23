@@ -25,7 +25,7 @@
 import { pathToFileURL } from "node:url";
 import { gameLines, boxLines, protoGames, gameFp } from "./protocol.mjs";
 import { crawlMatches, eraseHidden } from "./matches.mjs";
-import { roleOf, quarterOf, levelTotals, levelSeasons, buildNorms, seasonPct, ppTable, breakouts } from "../proxy/worker.js";
+import { roleOf, quarterOf, levelTotals, levelSeasons, buildNorms, seasonPct, ppTable, breakouts, levelAge, OLD_LAST, OLD_V, MATCH_V } from "../proxy/worker.js";
 
 const WORKER = (process.env.WORKER || "https://tulospalvelu-proxy.matti-rantakangas.workers.dev/").replace(/\/*$/, "/");
 const KEY = process.env.INGEST_KEY || "";
@@ -38,11 +38,15 @@ const MIN_U = 11, MAX_U = 20; // juniornivåer (U11–U20, N-nivåer för flicko
 // FULL säsongerna hämtas om tills de har formatet och grupperna (tidigare säsonger hoppas över som förut).
 export const REG_V = 2;
 const FULL = Number(process.env.FULL_SEASONS || 3);
+/* Matchregistrets historik: hela matcher tillbaka till säsongen 2020–21. Äldre säsonger saknar ofta laguppställningen. */
+const HIST = Number(process.env.HIST_FROM || 2021);
+/* Historiken hämtas inte 13–21 UTC, när matcherna spelas och folk använder tulospalvelu och appen som mest */
+export const busyHours = t => { const h = new Date(t).getUTCHours(); return h >= 13 && h < 21; };
 
 export const seasonNow = (d = new Date()) => (d.getUTCMonth() >= 4 ? d.getUTCFullYear() + 1 : d.getUTCFullYear());
 /* Senaste klockan 21 UTC (23–24 finsk tid), då kvällens matcher är slut: nattens körning räknas därifrån */
 export const nightStart = t => { const d = new Date(t); d.setUTCHours(21, 0, 0, 0); return d.getTime() > t ? d.getTime() - 864e5 : d.getTime(); };
-export const junior = name => { const m = String(name || "").match(/^[UN]\s?(\d+)/i); return !!m && +m[1] >= MIN_U && +m[1] <= MAX_U; };
+export const junior = name => { const a = levelAge(name); return a >= MIN_U && a <= MAX_U; };
 /* Förbundets träningsnivåer ("Harjoitusottelut, U15"): har protokoll men ingen statistik. Bara i matchregistret. */
 export const practice = name => { const m = String(name || "").match(/^\s*harj\S*,?\s*[UN]\s?(\d+)/i); return !!m && +m[1] >= MIN_U && +m[1] <= MAX_U; };
 export const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
@@ -153,7 +157,8 @@ export async function crawl(opts = {}) {
     try { state = await get("crawl-state", { season }); }
     catch (e) { if (e.status === 404) { log("Registret är inte kopplat till Workern (ingen D1-databas). Inget att göra."); return st; } throw e; }
     const isFull = season > now - nFull;
-    const ready = state.season && state.season.done && (!isFull || (state.season.v >= REG_V && state.norms > 0));
+    const old = season <= OLD_LAST;
+    const ready = state.season && state.season.done && (!old || state.season.v >= OLD_V) && (!isFull || (state.season.v >= REG_V && state.norms > 0));
     if (season < now && ready) { log(`Säsong ${season}: klar sedan tidigare`); later = null; continue; }
     const have = new Map(state.series || []), haveG = new Map(state.games || []);
     // Samma spelarlista i flera delserier (hela nivåns lista, t.ex. U14 Valkoinen 2025–26): raderna
@@ -199,6 +204,8 @@ export async function crawl(opts = {}) {
         const d = await get("helpers/getplayers", { season, subSerieId: sub.id, type: 0, teamid: 0, nop: 9999, lang: "fi" });
         const R = compact(d && d.Players);
         if (!R.length) {
+          // Gamla säsonger: bara den publicerade statistiken (protokollen saknar ofta laguppställning)
+          if (old) { await post({ season, ssid: sub.id, name: sub.name, level: sub.level, hash: "", rows: [] }); done++; continue; }
           if (full()) { held++; continue; }
           const r = await fromProtocols(sub);
           if (r === "same") same++; else if (r === "saved") saved++; else fail++;
@@ -251,7 +258,7 @@ export async function crawl(opts = {}) {
       log(`Säsong ${season}: ${ks.length} jämförelsegrupper, ${best.size} spelare med percentil` + (nb >= 0 ? `, ${nb} genombrott` : ""));
     } else later = null;
     const doneNow = complete && held === 0 && (!isFull || normsOk);
-    if (doneNow) await post({ season, done: 1, n: subs.length, v: isFull ? REG_V : 1 });
+    if (doneNow) await post({ season, done: 1, n: subs.length, v: old ? OLD_V : isFull ? REG_V : 1 });
     log(`Säsong ${season}: ${levels.length} nivåer, ${subs.length} serier, ${saved} sparade (${rows} rader), ${same} oförändrade, ${fail} fel` +
       (held ? `, ${held} väntar (dygnets skrivningar slut)` : "") + (doneNow ? ", klar" : ", fortsätter nästa gång") +
       (pgames ? `. Ur protokollen: ${pgames} matcher (${plines} rader) i ${pser} serier` : "") + (nomatch ? `, ${nomatch} U11–U12-matcher stämde inte med resultatet` : ""));
@@ -262,6 +269,16 @@ export async function crawl(opts = {}) {
       const tr = await listSubs(season, practice).catch(() => { log("Träningsnivåerna kunde inte hämtas"); return { subs: [] }; });
       await matchPhase(season, [...subs, ...tr.subs], off);
     }
+  }
+  /* Matchregistrets historik, en säsong i taget bakåt */
+  const pause = () => timeUp() || (opts.busy ?? busyHours)(Date.now());
+  if (opts.matches !== false) for (let season = now - 1; season >= (opts.histFrom ?? HIST) && !pause() && !full(); season--) {
+    try {
+      if ((await getKey("match-state", { season })).doneV === "v" + MATCH_V) continue;
+      const subs = [...(await listSubs(season)).subs, ...(await listSubs(season, practice)).subs];
+      await crawlMatches({ season, now, subs, log, timeUp: pause, full, today: opts.today, get, fill: b => post429("match-fill", b), state: q => getKey("match-state", q), matches: q => getKey("matches", q),
+        official: async ssid => compact((await get("helpers/getplayers", { season, subSerieId: ssid, type: 0, teamid: 0, nop: 9999, lang: "fi" })).Players) });
+    } catch (e) { if (e.ingest) throw e; if (e.status === 404) break; log(`Matcher ${season}: avbrutet (${e.message}), fortsätter nästa gång`); }
   }
   if (opts.matches !== false && st.written > quota.saved) await saveQuota().catch(e => { if (e.status !== 404) throw e; });
   log(`Totalt: ${st.calls} anrop, ${st.n429} gånger 429, ${st.written} skrivna rader, ${Math.round((Date.now() - t0) / 60e3)} min`);

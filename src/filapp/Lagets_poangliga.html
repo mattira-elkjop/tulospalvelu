@@ -2828,7 +2828,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="035dde52176c";
+const APP_V="8f557bca875b";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){
@@ -2926,7 +2926,14 @@ async function tpRetry(path,params){
 }
 async function pool(items,n,fn){let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}};await Promise.all(Array.from({length:Math.min(n,items.length)},run))}
 /* Nivåer som passar åldern: samma ålder och upp till två år äldre (U13 för 13-åringar, men många spelar uppåt) */
-const ageLevel=(name,age)=>{const r=String(name||"").match(/^[UN]\s?(\d+)/i);return !!r&&Number(r[1])>=age&&Number(r[1])<=age+2};
+/* Nivåns åldersgräns ur namnet, även de gamla namnen (B-nuorten, C2 AA …). Samma kod i proxy/worker.js. */
+function levelAge(name) {
+  const n = String(name || "").trim(), m = n.match(/^[UN]\s?(\d+)/i);
+  if (m) return Number(m[1]);
+  const o = n.match(/^(Nuorten\b|B2|C2|D1|D2|E1|E2|[A-E]-(?:nuorten|tyt))/i);
+  return o ? { nuorten: 20, b2: 17, c2: 15, d1: 14, d2: 13, e1: 12, e2: 11, "b-nuorten": 18, "c-nuorten": 16, "a-tyt": 20, "b-tyt": 18, "c-tyt": 16, "d-tyt": 14, "e-tyt": 12 }[o[1].toLowerCase()] || 0 : 0;
+}
+const ageLevel=(name,age)=>{const a=levelAge(name);return a>=age&&a<=age+2};
 async function scoutYob(x){
   if(x.y)return Number(x.y);
   if(x.season&&x.ssid){

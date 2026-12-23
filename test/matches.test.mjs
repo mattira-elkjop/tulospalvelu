@@ -296,3 +296,47 @@ test("träningsnivåer: känns igen, sparas märkta och kan hämtas för sig", a
   assert.deepEqual((await w.get("matches?season=2027&tid=1&tr=1")).games.map(g => [g.gid, g.tr]), [[5, 1]]);
   assert.equal((await w.get("matches?season=2027&tid=1")).games.length, 2);
 });
+
+test("nivåernas åldersgräns ur nya och gamla namn, samma regel i appen och i jobbet", async () => {
+  const { levelAge } = await import("../proxy/worker.js"), { junior, busyHours } = await import("../scripts/crawl.mjs"), fs = await import("node:fs");
+  const N = { "U15 AA": 15, "U 9 Leijonaliiga": 9, "N16": 16, "Nuorten SM-Liiga": 20, "B-nuorten Mestis": 18, "B2-nuorten SM-sarja": 17, "C-nuorten Aluesarja": 16, "C2 AAA": 15, "D1 AA": 14, "D2 A": 13, "E1": 12, "E1 AA": 12, "E2": 11,
+    "A-tyttöjen SM-sarja": 20, "B-tyttöjen aluesarja": 18, "C-tyttöjen SM-sarja": 16, "D-tytöt": 14, "E-tytöt": 12, "F-tytöt": 0, "F1 Leijonaliiga": 0, "Mestis": 0, "II-divisioona": 0, "National Team U20": 0, "Naisten Liiga": 0, "Harjoitusottelut, U15": 0, "Liiton C-D- junioriturnaukset": 0 };
+  for (const [n, a] of Object.entries(N)) assert.equal(levelAge(n), a, n);
+  assert.equal(junior("D1 AA"), true); assert.equal(junior("F1 Leijonaliiga"), false);
+  const cut = f => { const s = fs.readFileSync(new URL(f, import.meta.url), "utf8"), a = s.indexOf("function levelAge(name) {"); return s.slice(a, s.indexOf("\n}\n", a)); };
+  assert.equal(cut("../src/filapp/js/120-scouting.js"), cut("../proxy/worker.js"));
+  assert.deepEqual([12, 13, 20, 21].map(h => busyHours(Date.UTC(2026, 0, 1, h, 30))), [false, true, true, false]);
+});
+
+test("historik: säsongerna fylls bakåt en gång, aldrig på matchtid, och matcher som inte finns stoppar inte", async () => {
+  const s = setup(), calls = [], logs = [];
+  const at = (id, season) => { const x = upstream(id, { date: "10.10." + (season - 1) }); return x; };
+  s.games.set(1, at(1, 2027)); s.games.set(2, at(2, 2026)); s.games.set(3, at(3, 2025));
+  s.fail.set(4, 404); // står i schemat men finns inte
+  const fetchFn = async (url, init) => {
+    const u = new URL(url), p = u.pathname.slice(1), q = Object.fromEntries(u.searchParams), season = +q.season;
+    if (["ingest", "crawl-state", "norms", "pline-totals", "match-fill", "match-state", "matches", "career"].includes(p)) return s.call(p + u.search, init);
+    calls.push(p + ":" + season); const J = b => new Response(JSON.stringify(b));
+    if (p === "helpers/getlevels") return J([{ LevelID: 1, LevelName: "U14 AA" }]);
+    if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+    if (p === "serie/helpers/getsubseries") return J([{ subSerieId: 77, subSerieName: "Testserie" }]);
+    // 2025: listan gäller hela nivån (ett lag som inte spelar i serien) och kan inte jämföras
+    if (p === "helpers/getplayers") return J({ Players: [{ PlayerID: 107, TeamID: 1, TeamAbbrv: "Hem", PlayerGames: 1, PlayerGoals: 1, PlayerPenaltyMin: 2, Yob: "2013" }, ...(season === 2025 ? [{ PlayerID: 999, TeamID: 50, PlayerGames: 3 }] : [])] });
+    if (p === "helpers/getgames") return J([{ Games: season === 2027 ? [sched(1)] : season === 2026 ? [sched(2, { date: "10.10.2025" }), sched(4, { date: "11.10.2025" })] : [sched(3, { date: "10.10.2024" })] }]);
+    return new Response("{}", { status: 404 });
+  };
+  const opts = { fetch: fetchFn, sleep: async () => {}, gap: 0, season: SEASON, seasons: 1, full: 0, key: KEY, histFrom: 2025, busy: () => true, log: m => logs.push(m) };
+  await crawl(opts);
+  assert.equal((await s.get("matches?season=2026&tid=1")).games.length, 0, "matchtid: ingen historik");
+  await crawl({ ...opts, busy: () => false });
+  assert.equal((await s.get("matches?season=2026&tid=1")).games.length, 1); assert.equal((await s.get("matches?season=2025&tid=1")).games.length, 1);
+  assert.ok(logs.some(m => /Matcher 2026: 1 nya .*1 finns inte i tulospalvelu.*1 av 1 spelare/.test(m)), logs.join("\n"));
+  assert.ok(logs.some(m => /Matcher 2025: 1 nya/.test(m) && !/Kontroll/.test(m)), "nivålistan jämförs inte");
+  calls.length = 0; await crawl({ ...opts, busy: () => false });
+  assert.deepEqual(calls, [], "klara säsonger kostar inga anrop");
+});
+
+test("kontrollen mot förbundets summor räknar per spelare, även för den som spelat för två lag i serien", () => {
+  const T = new Map([["5|1", [3, 1, 0, 2]], ["5|2", [2, 0, 4, 0]], ["6|1", [1, 0, 0, 0]]]);
+  assert.deepEqual(compareTotals(T, [[5, 1, "A", 5, 1, 4, 2], [6, 1, "A", 2, 0, 0, 0], [7, 1, "A", 0, 0, 0, 0]]), { ok: 1, chk: 2, diff: { gp: 1, g: 0, a: 0, u: 0 } });
+});

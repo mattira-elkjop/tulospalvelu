@@ -33,7 +33,7 @@ const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 // Workerns version = hash av den här filen (med tomt värde här), skrivs av python src/filapp/build.py.
 // GET /version svarar med den, och live-check jämför med repot: så syns det om Cloudflare kör en äldre
 // kod (Workers Builds har misslyckats några gånger utan att något märktes).
-const WORKER_V = "383ae81a9288";
+const WORKER_V = "027038a5d3a9";
 
 // Bara de här interna JSON-endpointsen släpps igenom.
 const ALLOWED = new Set([
@@ -321,7 +321,7 @@ async function career(env, url, json) {
       env.DB.prepare(`SELECT s.season, s.ssid, s.tid, s.team, s.gp, s.g, s.a, s.u, s.yob, s.pos, s.q, r.name AS sn, TRIM(COALESCE(r.level, '')) AS lv,
           (COALESCE(r.hash, '') <> '' AND EXISTS (SELECT 1 FROM series o WHERE o.season = r.season AND o.hash = r.hash AND o.ssid <> r.ssid)) AS agg, r.hash AS h
         FROM stats s LEFT JOIN series r ON r.season = s.season AND r.ssid = s.ssid WHERE s.pid = ?`).bind(pid),
-      env.DB.prepare("SELECT season, done, n, at FROM seasons"),
+      env.DB.prepare("SELECT season, done, n, at, v FROM seasons"),
     ]);
     const rows = levelTotals(r.results || []);
     // Rader ur matchprotokollen (serier utan publicerad statistik). Tabellen saknas innan något matats in.
@@ -336,7 +336,7 @@ async function career(env, url, json) {
     const pct = await playerPct(env.DB, pid, rows);
     const q = Math.max(0, ...rows.map(x => Number(x.q) || 0));
     rows.forEach(x => { delete x.pos; delete x.q; });
-    return json(JSON.stringify({ rows, seasons: s.results || [], pct, q }), 200, { "cache-control": "public, max-age=300" });
+    return json(JSON.stringify({ rows, seasons: (s.results || []).map(({ v, ...x }) => (x.season <= OLD_LAST && !(v >= OLD_V) ? { ...x, done: 0 } : x)), pct, q }), 200, { "cache-control": "public, max-age=300" });
   } catch (e) {
     // Tabellerna finns inte ännu (inget har matats in)
     return out(json, { rows: [], seasons: [] });
@@ -664,6 +664,16 @@ async function fillGame(db, season, gid, sched, old) {
     .bind(season, gid, row.ssid, row.d, row.h, row.a, fp, MATCH_V, hash, now, row.tr, row.tv, row.z).run();
   return { status: 200, p, row, written: (r.meta && r.meta.rows_written) || 4 };
 }
+/* Nivåns åldersgräns ur namnet: "U15 AA" = 15. Till och med säsongen 2019–20 hette nivåerna B-nuorten, C2 AA,
+   D1 AAA osv. (kontrollerat mot spelarnas födelseår). 0 = ingen juniornivå. Samma kod i appen (120-scouting.js). */
+export function levelAge(name) {
+  const n = String(name || "").trim(), m = n.match(/^[UN]\s?(\d+)/i);
+  if (m) return Number(m[1]);
+  const o = n.match(/^(Nuorten\b|B2|C2|D1|D2|E1|E2|[A-E]-(?:nuorten|tyt))/i);
+  return o ? { nuorten: 20, b2: 17, c2: 15, d1: 14, d2: 13, e1: 12, e2: 11, "b-nuorten": 18, "c-nuorten": 16, "a-tyt": 20, "b-tyt": 18, "c-tyt": 16, "d-tyt": 14, "e-tyt": 12 }[o[1].toLowerCase()] || 0 : 0;
+}
+/* De gamla nivånamnen lästes inte före registrets version 3: de säsongerna räknas som klara först då */
+export const OLD_LAST = 2020, OLD_V = 3;
 /* Förbundets nivåer för träningsmatcher heter "Harjoitusottelut, U15" osv. */
 export const isPractice = lv => /^\s*harj/i.test(String(lv || ""));
 const ROW = "gid, ssid, d, fp, v, at, tr, z", FULLROW = ROW + ", hash, tv";
@@ -717,7 +727,7 @@ async function matchState(env, url, json) {
   if (ssid) return out(json, { v: MATCH_V, games: ((await env.DB.prepare("SELECT gid, fp, at, v FROM matches WHERE season = ? AND ssid = ?").bind(season, ssid).all()).results || []).map(x => [x.gid, x.fp, x.at, x.v]) });
   const [a, b] = await env.DB.batch([env.DB.prepare("SELECT ssid, hash, n, ok, chk, at FROM match_series WHERE season = ?").bind(season), env.DB.prepare("SELECT COUNT(*) AS n FROM matches WHERE season = ?").bind(season)]);
   const all = (a.results || []).find(x => x.ssid === 0); // ssid 0 = hela säsongen genomgången
-  return out(json, { v: MATCH_V, doneAt: all ? all.at : 0, series: (a.results || []).filter(x => x.ssid).map(x => [x.ssid, x.hash, x.n, x.ok, x.chk]), n: ((b.results || [])[0] || {}).n || 0 });
+  return out(json, { v: MATCH_V, doneAt: all ? all.at : 0, doneV: all ? all.hash : "", series: (a.results || []).filter(x => x.ssid).map(x => [x.ssid, x.hash, x.n, x.ok, x.chk]), n: ((b.results || [])[0] || {}).n || 0 });
 }
 /* POST /match-fill (nyckeln krävs):
    {season, game:{raden ur spelschemat}}         hämta och spara en match, svarar med matchen utan namn (p)

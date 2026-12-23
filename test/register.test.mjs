@@ -325,3 +325,28 @@ test("register: en äldre databas utan position och kvartal får kolumnerna, och
   assert.equal(r.status, 200);
   assert.deepEqual({ ...e.DB.raw.prepare("SELECT gp, pos, q FROM stats WHERE pid = 5").get() }, { gp: 4, pos: "F", q: 2 });
 });
+
+test("gamla säsonger (till 2019–20) med gamla nivånamn: läses om en gång, och räknas inte som klara innan dess", async () => {
+  const e = env(), logs = []; let calls = 0;
+  // Som i dag: säsongen är markerad klar, men bara landslagsnivån U18 kom med
+  await post(e, { season: 2020, ssid: 5, name: "U18", level: "U18", hash: "x", rows: [[501, 8, "FIN", 2, 0, 0, 0, 2002]] }); await post(e, { season: 2020, done: 1, n: 1 }); await post(e, { season: 2021, done: 1, n: 1 });
+  const done = async () => Object.fromEntries((await (await call(e, "career?pid=501")).json()).seasons.map(s => [s.season, s.done]));
+  assert.deepEqual(await done(), { 2020: 0, 2021: 1 });
+  const fetchFn = async (url, init) => {
+    const u = new URL(url), p = u.pathname.slice(1), q = Object.fromEntries(u.searchParams), J = b => new Response(JSON.stringify(b));
+    if (p === "ingest" || p === "crawl-state") return call(e, p + (u.search || ""), init);
+    calls++;
+    if (p === "helpers/getlevels") return J(q.season === "2021" ? [] : [{ LevelID: 1, LevelName: "U18" }, { LevelID: 2, LevelName: "C2 AA" }, { LevelID: 3, LevelName: "E1" }, { LevelID: 4, LevelName: "F1 Leijonaliiga" }]);
+    if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+    if (p === "serie/helpers/getsubseries") return J([{ subSerieId: 4 + Number(q.levelid), subSerieName: "S" + q.levelid }]);
+    if (p === "helpers/getplayers") { assert.notEqual(q.subSerieId, "5", "serien fanns redan"); return J({ Players: q.subSerieId === "6" ? [{ PlayerID: 501, TeamID: 7, TeamAbbrv: "L", PlayerGames: 20, PlayerGoals: 9, Yob: "2005" }] : [] }); }
+    assert.fail("oväntat anrop: " + p); // inga protokoll för gamla säsonger
+  };
+  const opts = { fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2021, seasons: 2, full: 0, key: KEY, matches: false, log: m => logs.push(m) };
+  await crawl(opts);
+  assert.ok(logs.some(m => /Säsong 2020: 3 nivåer, 3 serier.*klar/.test(m)), logs.join("\n"));
+  const c = await (await call(e, "career?pid=501")).json();
+  assert.deepEqual(c.rows.filter(r => r.season === 2020).map(r => [r.lv, r.gp]).sort(), [["C2 AA", 20], ["U18", 2]]);
+  assert.equal((await done())[2020], 1);
+  calls = 0; await crawl({ ...opts }); assert.equal(calls, 1, "bara pågående säsongs nivåer: 2020 är klar");
+});
