@@ -20,7 +20,8 @@ version.json                      appens version (byggs av build.py, används f�
 src/filapp/js/*.js                all logik (redigera här), slås ihop i namnordning av build.py:
                                     010-grund (språk, lagring, data), 020-ikoner (ikoner, loggor),
                                     030-statistik, 040-listor (vyer, serien, lagsida), 050-spelare,
-                                    060-matchvy, 070-csv, 080-tulospalvelu (+ Leijonat TV), 085-u11u12
+                                    060-matchvy, 070-csv, 075-register (matchregistret), 080-tulospalvelu
+                                    (+ Leijonat TV), 085-u11u12
                                     (U11–U12 ur laguppställningen), 090-schema
                                     (schema, jämförelser, matchförberedelse), 100-handelser, 110-dela
                                     (PWA, dela som bild, uppdatering), 120-scouting, 130-analys,
@@ -33,13 +34,18 @@ test/worker.test.mjs              Workerns tester (fejkad KV och tulospalvelu)
 test/register.test.mjs            karriärregistret och det nattliga jobbet (D1 ersatt av node:sqlite)
 scripts/live-check.js             daglig kontroll mot riktiga tulospalvelu (GitHub Actions)
 scripts/crawl.mjs                 nattligt jobb som fyller karriärregistret (GitHub Actions)
+scripts/matches.mjs               matchregistrets del av nattjobbet (hela matcher, kontroll mot förbundets summor)
+scripts/d1-local.mjs              D1 ersatt av node:sqlite (tester och proxy/local.mjs)
+test/matches.test.mjs             matchregistret: packning, Workerns endpoints, nattjobbet
+test/app-register.test.js         appen mot Workerns riktiga kod: samma siffror med och utan registret
 scripts/protocol.mjs              spelarrader per match ur protokoll och laguppställning (U13), ur laguppställningen (U11–U12)
 .github/workflows/test.yml         tester vid varje push + kontroll att index.html är byggd
 .github/workflows/live-check.yml   live-check varje måndag 04:15 UTC (mejl vid fel, ärende vid nytt)
-.github/workflows/register.yml     karriärregistret varje natt 00:30 UTC (gör inget utan hemligheten INGEST_KEY)
+.github/workflows/register.yml     karriär- och matchregistret, tre starter per natt (21:17, 23:43 och 02:17 UTC; GitHub startar ofta flera timmar sent; gör inget utan hemligheten INGEST_KEY)
 manifest.webmanifest, sw.js, icons/  installerbar app (PWA)
 wrangler.toml                     driftsättning av Workern från GitHub (Workers Builds)
 proxy/worker.js                   Cloudflare Worker-proxy (driftsatt, se nedan)
+proxy/local.mjs                   appen + Workerns riktiga kod + SQLite: node proxy/local.mjs [databasfil] → http://localhost:8788
 proxy/server.js                   lokal server + proxy: node proxy/server.js → http://localhost:8787
 ```
 
@@ -64,6 +70,7 @@ Ren JS utan ramverk. `render()` bygger om `#app` via `innerHTML`. Klick hanteras
 - **Automatisk uppdatering**: `build.py` skriver en version (hash av koden) i `APP_V` och i `version.json`. Appen frågar efter `version.json` (aldrig cachad, inte heller av service workern) vid start, när den kommer tillbaka i förgrunden och var 30:e minut. Ny version: sidan laddas om direkt, utom när ett formulär är öppet (då en blå rad "Ny version av appen finns · Uppdatera"). Samma version provas bara en gång (`lp_upd`), så att en gammal kopia i GitHub Pages cache inte ger en omladdningsslinga. Service workern hämtar appen med `cache:"no-cache"`. CI kontrollerar att `version.json` är byggd.
 - **Osparade ändringar** (`ownData`, `unsaved`): pillret i huvudet och raden under Säkerhetskopia visas bara när det finns egen data som inte kan hämtas igen (egna matcher, spelare och händelser, +/- ifyllt för hand, `mi` på målet). Inställningar (dölja spelare, +/- av/på, krockval, byta namn på lag, ta bort lag, koppla loss) räknas inte längre. Tidigare räknades de, och pillret visades för användare som aldrig matat in något; räknaren nollställs vid start om ingen egen data finns.
 - Proxyinställningen är borttagen ur appen. `lp_proxy` kan fortfarande sättas i webbläsarens konsol vid utveckling.
+- **Så hanteras uppgifterna** (`privacyCard`, längst ned i Inställningar): vad som sparas och var. Ändras det som sparas ska texten ändras.
 - Förklaringstexter för utvecklare (källor, registret, proxy, hämtningslogik) är borttagna ur appen. Rader från appens egna protokoll eller registrets protokollrader märks med `data-src` i stället för synlig text.
 
 ### Avancerad analys (`130-analys.js`)
@@ -240,6 +247,17 @@ Kolumner: `typ;lag;serie;sasong;match;datum;motstandare;nr;namn;pos;assist1_nr;a
   - **Klipp:** söks i alla spelarens lag samma säsong (`clipSources`): först laget som är valt i appen (om spelaren finns i det, annars spelarens senaste kända lag), sedan alla lag och serier i karriären (`careerRows`, även ett andra lag i samma serie), och förra säsongens om det är valt. Väntar på registrets svar (`REG_WAIT`). Lagens spelade matcher (`helpers/getgames`; för nivålistor (`agg`) ger den hela nivåns matcher), sedan sändning och händelser från Leijonat TV per match (två anrop). Händelser där spelarens ID är målskytt (`g`), assist (`a`) eller utvisad (`u`), videotid med samma `ltvTimes` som matchvyn. Rättade mål (samma målskytt och `timeStamp`) räknas en gång. Tidsval: senaste 5 eller 10 matcherna per lag (har spelaren högst så många matcher i laget söks lagets alla, annars missas enstaka inhopp), hela säsongen, säsongen och förra säsongen (kräver karriären). Rubriken per match visar hemmalag – bortalag med spelarens lag i fetstil och serien (`SubSerieName`). Kontrollerat 2026-12-23: två U14–U15-spelare med flera lag, 23 matcher jämförda med laguppställningen, samma mål och assist i 22 (den 23:e var ett rättat mål, nu åtgärdat), en match inte sänd. Leijonat TV:s `match-event` kan inte filtreras på spelare (`ext-player-id` ignoreras).
   - Verifierat mot riktig data: en MIF-spelares 10 senaste matcher gav 4 klipp, vilket stämmer med protokollen (1 mål, 2 assist, 1 utvisning).
 - **Spelschema** (`scheduleCard`, `icsText`): alla kommande matcher (`s.tpNext`), kalenderfil (.ics, iCalendar med VTIMEZONE Europe/Helsinki, heldag när tid saknas) per match eller för hela schemat.
+
+### Matchregistret (hela matcher i D1, steg 1–2, 2026-12-23)
+
+Egna databasen har alla spelade matcher i juniorserierna, så att appen kan läsa ett lags säsong i ett anrop. **Inga namn sparas**: bara spelar-ID, tröjnummer och siffror. Namnen kommer från tulospalvelu genom Workerns KV-cache (30 dagar, försvinner av sig själva när ingen frågar).
+
+- **Workern** (`proxy/worker.js`, "Matchregistret"): `GET matches?season&tid[&ssid]` (alla lagets matcher), `GET match?season&gid[&fp]` (en match, hämtas från tulospalvelu och sparas om den saknas, har ändrat resultat eller är spelad de senaste 4 dagarna och äldre än en timme), `match-state` och `match-fill` (bara med `INGEST_KEY`). Tabeller: `matches` (en rad per match, `z` = gzip + base64 av det packade formatet, ca 1,3 kB), `match_series` (fingeravtryck per serie, ssid 0 = hela säsongen genomgången), `hidden` (spärrlistan).
+- **Formatet** (`MATCH_V`, `packGame`/`unpackGame`): uppackat har matchen samma form som `getgamereportdata` + `getsummary`, så appens räkneregler är oförändrade. `unpackGame` finns i två exemplar (Workern och `075-register.js`, `REG_V`), ett test jämför dem. Höj båda versionerna när formatet ändras.
+- **Nattjobbet** (`scripts/matches.mjs`, `matchPhase` i `crawl.mjs`): bara serier vars matchlista ändrats, färska matcher (3 dagar) en gång till. Jämför summor per spelare med förbundets egna och skriver antal i loggen. Skrivgränsen per dygn delas mellan alla körningar.
+- **Spärrlistan:** ska en spelare inte finnas i registret, kör i D1-konsolen `INSERT INTO hidden (pid, at) VALUES (<spelar-ID>, 0)`. Workern slutar visa spelaren direkt, och nästa natt raderas raderna.
+- **Appen** (`075-register.js`): `tpSync` läser `matches` en gång när fler än en match ska hämtas, färska och saknade med `match` (tre åt gången). Går inte matchen att använda (`regGame`: inget register, annat resultat än i schemat, okänt format, en spelare i laget som appen saknar namn på) hämtas den från tulospalvelu som förut. "Hämta om hela säsongen" går alltid direkt till tulospalvelu. Motståndarens och domarnas namn: `sheet.nn`, `sheetNames` när matchen öppnas, sparas sedan i telefonen.
+- **Kontrollerat 2026-12-23** (riktig data, lokal databas): 281 matcher i 8 serier, 1 435 av 1 464 spelare exakt som förbundets summor (resten: förbundet räknar troligen med en träningsmatch på samma nivå, eller uppställning och protokoll som inte stämmer med varandra). 20 lag i 6 serier: exakt samma lagdata med och utan registret. MIF U13: 20 matcher på ca 60 ms i webbläsaren (ett anrop i stället för 40).
 
 ### Installerbar app och drift
 

@@ -361,8 +361,14 @@ async function tpSync(full,auto,boxId){
     const stale=m=>!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V;
     const hidN=hid.filter(needBox),todo=done.filter(need);
     const reg=!full&&!boxId&&hidN.length+todo.length>1?await regMatches({season,tid,ssid}):new Map();
-    /* Färska matcher frågas alltid för sig: Workern kontrollerar då om protokollet har rättats */
-    const fromReg=async g=>full||boxId?null:regGame(s,g,reg.has(g.GameID)&&normDate(g.GameDate)<cut&&reg.get(g.GameID).fp===tpFp(g)?reg.get(g.GameID):g.DeniedStats?reg.get(g.GameID):await regMatch(season,g));
+    /* Färska matcher frågas alltid för sig: Workern kontrollerar då om protokollet har rättats. Saknade
+       matcher hämtar Workern från tulospalvelu, tre åt gången. */
+    const fromReg=async g=>full||boxId?null:regGame(s,g,reg.get(g.GameID));
+    if(!full){
+      const ask=todo.filter(g=>{const r=reg.get(g.GameID);return !r||r.fp!==tpFp(g)||normDate(g.GameDate)>=cut}),tot=ask.length;let k=0;
+      const run=async()=>{for(let g;(g=ask.shift());){const r=await regMatch(season,g);if(r)reg.set(g.GameID,r);k++;if(tot>3){S.sync={msg:T(`Hämtar match ${k} av ${tot}…`,`Haetaan ottelua ${k}/${tot}…`)};render(!auto)}}};
+      if(canUnzip())await Promise.all([run(),run(),run()]);
+    }
     const nHid=hidN.length;let iHid=0;
     for(const g of hid){
       const isNew=!byGid.has(g.GameID);
