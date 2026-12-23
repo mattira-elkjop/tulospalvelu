@@ -42,9 +42,11 @@ async function regOpen(row){
   try{const p=row&&row.v===REG_V&&row.z?JSON.parse(await unzipB64(row.z)):null;return p&&p.v===REG_V?p:null}catch(e){return null}
 }
 /* Matcher ur registret: Map GameID → rad. Aldrig fel: utan registret blir den tom. */
+let regOn=!!LS.get("reg",false); /* registret har svarat (utan det visas inte det som bygger på alla lags matcher) */
+const regSet=v=>{if(v!==regOn){regOn=v;LS.set("reg",v)}};
 async function regMatches(q){
   if(!canUnzip())return new Map();
-  try{const d=await tp("matches",q);return new Map(((d&&d.games)||[]).map(x=>[x.gid,x]))}catch(e){return new Map()}
+  try{const d=await tp("matches",q);if(!d||!Array.isArray(d.games))return new Map();regSet(d.v===REG_V);return new Map(d.games.map(x=>[x.gid,x]))}catch(e){if(e.status===404)regSet(false);return new Map()}
 }
 /* En match: finns den inte i registret hämtar Workern den från tulospalvelu, sparar den och svarar. */
 async function regMatch(season,g){

@@ -144,7 +144,7 @@ document.addEventListener("click",ev=>{
     case"tp-sync":tpSync(false);break;
     case"tp-full":tpSync(true);break;
     case"tp-unskip":if(!confirmTwice("unskip"))break;s.tpSkip=[];s.matches.forEach(m=>{delete m.notGid});toast(T("Tryck på Hämta matcher för att hämta dem.","Hae ne painamalla Hae ottelut."));changed(false);break;
-    case"tp-unlink":if(!confirmTwice("tpunlink"))break;delete s.tp;delete s.tpNext;delete s.tpAt;delete s.tpNores;delete s.tpTable;delete s.tpSeries;s.matches.forEach(m=>{if(m.gid){m.xgid=m.gid;delete m.gid;delete m.nores}});toast(T("Säsongen är bortkopplad från tulospalvelu.","Kauden yhteys tulospalveluun on poistettu."));changed(false);break;
+    case"tp-unlink":if(!confirmTwice("tpunlink"))break;delete s.tp;delete s.tpNext;delete s.tpAt;delete s.tpNores;delete s.tpTable;delete s.tpSeries;delete s.tpSerFp;delete s.tpSerN;s.matches.forEach(m=>{if(m.gid){m.xgid=m.gid;delete m.gid;delete m.nores}});toast(T("Säsongen är bortkopplad från tulospalvelu.","Kauden yhteys tulospalveluun on poistettu."));changed(false);break;
     case"lk-new":openLink("new");break;
     case"lk-link":openLink("link");break;
     case"lk-cancel":go(()=>{S.link=null});break;

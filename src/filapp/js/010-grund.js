@@ -57,7 +57,10 @@ const S={
   fp:null,fpFrom:null,q:"",car:null,clip:null,clipPer:LS.get("clipper","10"),steam:"",carScope:LS.get("carscope","near"),adv:LS.get("adv",false),fpos:LS.get("fpos",""),brkLv:LS.get("brklv",""),brkS:"",sfpos:LS.get("sfpos","")
 };
 if(!["lista","matcher","spel","data"].includes(S.tab))S.tab="lista";
-const cur=()=>D.seasons.find(s=>s.id===sid);
+/* withSeason: räkna med samma kod för ett tillfälligt lag (t.ex. nästa motståndare). Bara synkront. */
+let CUR_S=null;
+const cur=()=>CUR_S||D.seasons.find(s=>s.id===sid);
+function withSeason(s,fn){const c=CUR_S,p=players;CUR_S=s;sync();try{return fn()}finally{CUR_S=c;players=p}}
 const nrCmp=(a,b)=>(Number(a.nr)||0)-(Number(b.nr)||0);
 function sync(){const s=cur();players=s?s.players.slice().sort(nrCmp):[]}
 const vis=()=>players.filter(p=>!p.hide);

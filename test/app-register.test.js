@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const SRC = require("../scripts/app-source.js")();
-const EXPOSE = `;globalThis.API={S,cur,sync,tpSync,computeStats,score,setMid,viewMatch,sheetNames,viewData,ltvStale,ltvLoad,clipsLoad,toCSV,parseImport,mtype,fMatches,teamStats,viewLista,resolveConflict,SC,setLang:v=>{LANG=v},get D(){return D}};`;
+const EXPOSE = `;globalThis.API={S,cur,sync,tpSync,computeStats,score,setMid,viewMatch,sheetNames,viewData,ltvStale,ltvLoad,clipsLoad,toCSV,parseImport,mtype,fMatches,teamStats,viewLista,resolveConflict,SC,serLoad,SER,oppLoad,OPP,prepCards,views,get players(){return players},setLang:v=>{LANG=v},get D(){return D}};`;
 const TID = 100, OPP = 200, SEASON = 2027;
 const P = (id, first, last, nr, role = "KP", o = {}) => ({ PersonID: id, PlayerID: id, FirstName: first, LastName: last, JerseyNr: nr, RoleAbbrv: role, DateOfBirth: "2013-01-01", Goals: 0, Assists: 0, PenMin: 0, GA: "", Saves: "", ...o });
 const OWN = [P(1, "Testi", "ALFA", 5, "OL"), P(2, "Testi", "BETA", 11, "VP"), P(3, "Testi", "GAMMA", 90, "MV")];
@@ -56,7 +56,7 @@ async function setup(o = {}) {
   globalThis.fetch = async url => { // tulospalvelu, som Workern ser den
     if (/livearena/.test(url)) return new Response(JSON.stringify(ltv(new URL(url))));
     const u = new URL(url), p = u.pathname.slice(1), id = u.searchParams.get("gameid"); up.push(p + (id ? ":" + id : ""));
-    const b = p === "helpers/getgames" ? [{ Games: W.games }] : p === "helpers/getteamserieroster" ? { Players: OWN } : p === "gamereport/getgamereportdata" ? W.rep[id] : p === "game/helpers/getsummary" ? W.sum[id]
+    const b = p === "helpers/getgames" ? [{ Games: W.games }] : p === "helpers/getteamserieroster" ? { Players: Number(u.searchParams.get("teamid")) === OPP ? THEM.slice(0, 1) : OWN } : p === "gamereport/getgamereportdata" ? W.rep[id] : p === "game/helpers/getsummary" ? W.sum[id]
       : p === "serie/helpers/getsubserie" ? { playerStatistics: false, showStandings: false, winPoints: 2, serieId: 9 } : null;
     return new Response(JSON.stringify(b), { status: b ? 200 : 404 });
   };
@@ -194,4 +194,40 @@ test("klippsökning ur registret: samma klipp utan anrop till Leijonat TV, bara 
   assert.equal(ltvCalls.n, 0); assert.deepEqual(slim(A.SC[2].clips.list), live);
   assert.equal(A.SC[2].clips.list.filter(c => c.gid === 1900).length, 3); assert.equal(A.SC[2].clips.n, 7);
   await A.clipsLoad(9); assert.equal(A.SC[9].clips.n, 1, "bara matchen spelaren var uttagen till");
+});
+
+/* U13: förbundet publicerar ingen spelarlista, den räknas ur alla lags matcher */
+test("seriens poängliga och motståndaren räknas ur registret, med samma regler som våra egna siffror", async () => {
+  const w = await setup(); await w.fillAll();
+  const A = w.app(), s = A.cur(); await A.tpSync(false); A.sync();
+  assert.ok(A.views().some(v => v[0] === "serie"));
+  A.S.view = "serie"; A.S.hide = false; assert.match(A.viewLista(), /Räknar ut seriens poängliga/);
+  for (let i = 0; i < 50 && A.SER.busy; i++) await new Promise(r => setTimeout(r, 20));
+  const L = JSON.parse(JSON.stringify(s.tpSeries)), by = id => L.find(r => r.id === id);
+  assert.equal(L.length, 6);
+  for (const r of A.computeStats(s.matches)) { const x = by(r.p.tpid); assert.deepEqual([x.gp, x.g, x.a, x.u, x.tid], [r.tgp, r.g + r.gg, r.a + r.gas, r.u + r.gu, TID]); }
+  assert.deepEqual(by(21), { id: 21, n: "Vieras Yksi", t: "Borta", tid: OPP, gp: 6, g: 6, a: 0, u: 12, pm: 0, y: 0, r: "" });
+  assert.equal(by(22).n, "Vieras Kaksi", "saknas i truppen: namnet kommer ur en laguppställning");
+  assert.match(A.viewLista(), /Vieras Yksi/); assert.match(A.viewLista(), /räknas ur alla lags matchprotokoll/);
+  // Oförändrade resultat: räknas inte om, och listan finns kvar efter nästa hämtning
+  A.calls.length = 0; await A.tpSync(false); A.viewLista(); assert.equal(s.tpSeries.length, 6); assert.ok(!A.calls.includes("matches") || !A.SER.busy);
+  assert.equal([...A.players].map(p => p.tpid).sort().join(), s.players.map(p => p.tpid).sort().join(), "det tillfälliga laget lämnar inget efter sig");
+  assert.equal(A.D.seasons.length, 1);
+
+  // Motståndaren inför matchen
+  const g = { opp: "Borta", ot: OPP, home: true, h: "Hem", a: "Borta", date: "2027-01-01" };
+  assert.match(A.prepCards(g), /Hämtar motståndarens matcher/);
+  for (let i = 0; i < 50 && [...A.OPP.values()][0].busy; i++) await new Promise(r => setTimeout(r, 20));
+  const o = [...A.OPP.values()][0];
+  assert.deepEqual([o.R.gp, o.R.w, o.R.l, o.R.gf, o.R.ga, o.R.ppo, o.R.pko, o.R.ppga], [6, 0, 6, 6, 12, 6, 6, 6]);
+  assert.deepEqual(JSON.parse(JSON.stringify(o.gk)), [{ nr: 1, name: "Vieras Kaksi", gp: 6, ga: 12, sv: 72, sh: 84 }]);
+  const html = A.prepCards(g); assert.match(html, /Borta den här säsongen/); assert.match(html, /#33 Vieras Yksi/); assert.ok(!/undefined|NaN|null/.test(html));
+  A.setLang("fi"); assert.match(A.prepCards(g), /Borta tällä kaudella/);
+});
+
+test("utan register finns varken seriens uträknade lista eller motståndarens kort", async () => {
+  const w = await setup({ noDb: true }), A = w.app(); await A.tpSync(false); A.sync();
+  assert.ok(!A.views().some(v => v[0] === "serie"));
+  A.calls.length = 0; const html = A.prepCards({ opp: "Borta", ot: OPP, home: true, h: "Hem", a: "Borta", date: "2027-01-01" });
+  assert.match(html, /Inför matchen/); assert.ok(!/Hämtar motståndarens|Borta den här säsongen <span/.test(html)); assert.equal(A.calls.length, 0);
 });

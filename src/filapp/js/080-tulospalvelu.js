@@ -288,8 +288,9 @@ async function tpSeriesData(s,all){
   if(st&&Array.isArray(st.Teams)&&st.Teams.length)
     s.tpTable={official:true,lines:(st.StandingLines||[]).map(Number).filter(x=>x>0),rows:st.Teams.map(t=>({name:t.TeamAbbrv,gp:t.Games||0,w:(t.Wins||0)+(t.OtWins||0),t:t.Ties||0,l:(t.Looses||0)+(t.OtLooses||0),gf:t.GoalsFor||0,ga:t.GoalsAgainst||0,pts:t.Points||0,rank:t.Ranking||0}))};
   else s.tpTable=tpComputeTable(all,fl.winPoints||2);
+  if(pl&&Array.isArray(pl.Players)){delete s.tpSerFp;delete s.tpSerN}
   if(pl&&Array.isArray(pl.Players))s.tpSeries=pl.Players.map(p=>({id:p.PlayerID,n:tpName(p.FirstName,p.LastName),t:p.TeamAbbrv,tid:p.TeamID,gp:p.PlayerGames||0,g:p.PlayerGoals||0,a:p.PlayerAssists||0,u:p.PlayerPenaltyMin||0,pm:p.PlayerPlusMinus||0,y:Number(p.Yob)||0,r:p.RoleAbbrv==="H"?"F":p.RoleAbbrv==="P"?"D":""}));
-  else if(!fl.stats)delete s.tpSeries;
+  else if(!fl.stats&&!s.tpSerFp)delete s.tpSeries; /* tpSerFp: listan är räknad av appen (095-motstand.js) */
 }
 /* auto = hämtning i bakgrunden när appen öppnas: inget besked om inget nytt hittades, och fält
    som användaren skriver i ritas inte om. */
@@ -307,7 +308,7 @@ async function tpSync(full,auto,boxId){
     const games=all.filter(g=>g.HomeTeam===tid||g.AwayTeam===tid);
     /* Lagloggor per lagnamn (sökväg hos förbundets bildtjänst) */
     /* Seriens alla spelade matcher i kort form: motståndarnas form i förhandskortet */
-    s.tpAll=all.filter(g=>g.GameStatus===2&&!g.DeniedResults).map(g=>({d:normDate(g.GameDate),h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,hg:Number(g.HomeGoals)||0,ag:Number(g.AwayGoals)||0}));
+    s.tpAll=all.filter(g=>g.GameStatus===2&&!g.DeniedResults).map(g=>({d:normDate(g.GameDate),h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,hg:Number(g.HomeGoals)||0,ag:Number(g.AwayGoals)||0,i:g.GameID,f:g.FinishedType||0}));
     s.tpImg={...(s.tpImg||{})};all.forEach(g=>{if(g.HomeImg)s.tpImg[g.HomeTeamAbbrv]=g.HomeImg;if(g.AwayImg)s.tpImg[g.AwayTeamAbbrv]=g.AwayImg});
     if(sub&&typeof sub==="object"){
       s.tp.flags={stats:!!sub.playerStatistics,standings:!!sub.showStandings,winPoints:Number(sub.winPoints)||2};
@@ -320,7 +321,7 @@ async function tpSync(full,auto,boxId){
         (r.Players||[]).forEach(p=>tpPlayer(s,{tpid:p.PlayerID,nr:p.JerseyNr,name:tpName(p.FirstName,p.LastName),role:p.RoleAbbrv},added))}catch(e){}
     }
     const now=today();
-    s.tpNext=games.filter(g=>g.GameStatus===0&&normDate(g.GameDate)>=now&&!smallOver(g)).map(g=>({gid:g.GameID,date:normDate(g.GameDate),time:String(g.GameTime||"").slice(0,5),opp:g.HomeTeam===tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv,home:g.HomeTeam===tid,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,rink:g.RinkName||""})).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
+    s.tpNext=games.filter(g=>g.GameStatus===0&&normDate(g.GameDate)>=now&&!smallOver(g)).map(g=>({gid:g.GameID,date:normDate(g.GameDate),time:String(g.GameTime||"").slice(0,5),opp:g.HomeTeam===tid?g.AwayTeamAbbrv:g.HomeTeamAbbrv,ot:g.HomeTeam===tid?g.AwayTeam:g.HomeTeam,home:g.HomeTeam===tid,h:g.HomeTeamAbbrv,a:g.AwayTeamAbbrv,rink:g.RinkName||""})).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
     const skip=new Set(s.tpSkip),have=new Set(s.matches.filter(m=>m.gid).map(m=>m.gid));
     const clashWith=g=>s.matches.find(m=>!m.gid&&m.date===normDate(g.GameDate)&&!(m.notGid||[]).includes(g.GameID));
     /* Serier utan resultat: lägg in spelade matcher från schemat */
@@ -435,6 +436,7 @@ async function tpSync(full,auto,boxId){
   S.sync=null;
   if(errMsg&&!auto)toast(n>1?errMsg+" "+T("(Det som hann hämtas är sparat.)","(Ehdityt tiedot on tallennettu.)"):errMsg);
   if(auto){persist();sync();render()}else changed(false);
+  if(!errMsg&&s.tpSerFp&&serStale(s))serLoad(s);
 }
 /* Hämta i bakgrunden när appen öppnas eller kommer tillbaka i förgrunden, om det gått en stund */
 const TP_AUTO_MS=30*60e3;

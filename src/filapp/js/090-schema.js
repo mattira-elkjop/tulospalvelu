@@ -123,8 +123,10 @@ function prepInsights(opp,R,A){
 function prepCards(g){
   const s=cur(),us=ownName(s),opp=g.opp||(g.home?g.a:g.h);
   const R=teamStats(meetings(opp).ms),A=teamStats(s.matches.filter(m=>mtype(m)==="serie"));
-  const ins=prepInsights(opp,R,A).concat(S.adv?advPrepInsights(opp,meetings(opp).ms):[]);
+  const o=oppData(g)||{};
+  const ins=prepInsights(opp,R,A).concat(oppInsights(opp,o,A),S.adv?advPrepInsights(opp,meetings(opp).ms):[]);
   let html=`<div class="card"><h2>${T("Inför matchen","Ennen ottelua")}</h2><ul class="ins">${ins.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></div>`;
+  html+=oppCards(g,opp,A);
   if(R.gp){
     const rows=[[T("Mål per match","Maaleja / ottelu"),r1(R.gf/R.gp),r1(R.ga/R.gp),{f:dec1}]];
     if(R.shotGames)rows.push([T("Skott per match","Laukauksia / ottelu"),r1(R.shots/R.shotGames),r1(R.shotsA/R.shotGames),{f:dec1}]);
@@ -242,7 +244,7 @@ async function linkSave(){
         toast(T("Det tidigare laget finns kvar i listan över lag, eftersom det har egna matcher eller ifyllda uppgifter.","Aiempi joukkue on yhä joukkueluettelossa, koska siinä on omia otteluita tai täytettyjä tietoja."));
       }else{
         Object.assign(s,{lag:name,serie:L.subName,sasong,pm:false,players:[],matches:[],goals:[],ga:[],pens:[],tpSkip:[]});
-        ["tpNext","tpAt","tpNores","tpTable","tpSeries","tpAll","tpLevel"].forEach(k=>delete s[k]);
+        ["tpNext","tpAt","tpNores","tpTable","tpSeries","tpSerFp","tpSerN","tpAll","tpLevel"].forEach(k=>delete s[k]);
       }
       S.conflicts=S.conflicts.filter(c=>c.sid!==s.id);S.pid=null;S.fp=null;S.fpFrom=null;setMid(null);
     }else if(!s.serie||(s.tp&&s.tp.ssid!==tp_.ssid))s.serie=L.subName;
