@@ -15,10 +15,15 @@
 // spelad match hämtas en gång (protokoll + laguppställning) och blir en rad per spelare och match
 // (scripts/protocol.mjs). Bara nya matcher och matcher vars resultat ändrats hämtas.
 //
+// U11–U12: protokollen är dolda, men laguppställningen har spelarnas siffror (boxLines). Bara pågående
+// säsong: i tidigare säsonger saknas laguppställningen för upp till hälften av matcherna, och en ofullständig
+// säsong vore missvisande. De räknas inte i jämförelsegrupperna (percentil, genombrott), eftersom
+// matcherna är olika långa (22–50 min) och spelas på olika stora planer.
+//
 // Loggen skriver bara antal, aldrig namn (repot och loggarna är publika).
 
 import { pathToFileURL } from "node:url";
-import { gameLines, protoGames, gameFp } from "./protocol.mjs";
+import { gameLines, boxLines, protoGames, gameFp } from "./protocol.mjs";
 import { roleOf, quarterOf, levelTotals, levelSeasons, buildNorms, seasonPct, ppTable, breakouts } from "../proxy/worker.js";
 
 const WORKER = (process.env.WORKER || "https://tulospalvelu-proxy.matti-rantakangas.workers.dev/").replace(/\/*$/, "/");
@@ -108,11 +113,11 @@ export async function crawl(opts = {}) {
         for (const x of (await get("serie/helpers/getsubseries", { season, levelid: l.LevelID, districtid: d })) || [])
           if (!subs.some(o => o.id === x.subSerieId)) subs.push({ id: x.subSerieId, name: x.subSerieName, level: l.LevelName });
     }
-    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0, dups = 0, held = 0;
+    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0, dups = 0, held = 0, nomatch = 0;
     const mem = [], statSubs = new Set(), hashOf = new Map(); // hela säsongens rader till jämförelsegrupperna
     /* Serie utan spelarstatistik: matcherna ur protokollen. Ger true när alla matcher är sparade. */
     async function fromProtocols(sub) {
-      const list = protoGames(await get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }))
+      const list = protoGames(await get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }), season === now)
         .filter(g => !g.SubSerieID || g.SubSerieID === sub.id);
       const hash = "p" + fnv(JSON.stringify(list.map(g => [g.GameID, gameFp(g)]).sort((a, b) => a[0] - b[0])));
       if (have.get(sub.id) === hash) return "same";
@@ -123,9 +128,11 @@ export async function crawl(opts = {}) {
         if (haveG.get(g.GameID) === fp) continue;
         if (timeUp()) { ok = false; break; }
         try {
-          const rep = await get("gamereport/getgamereportdata", { gameid: g.GameID, season });
+          const rep = g.DeniedStats ? null : await get("gamereport/getgamereportdata", { gameid: g.GameID, season });
           const sum = await get("game/helpers/getsummary", { gameid: g.GameID, season, subSerieId: sub.id, gamelength: g.GameEffTime || 0 });
-          const lines = gameLines(g, rep, sum);
+          const box = g.DeniedStats ? boxLines(g, sum) : null, lines = box ? box.lines : gameLines(g, rep, sum);
+          // Inget lag stämmer med resultatet: spara inget, matchen provas igen när serien fått nya matcher
+          if (box && !lines.length) { nomatch++; continue; }
           buf.push({ gid: g.GameID, fp, old: haveG.has(g.GameID) ? 1 : 0, lines });
           haveG.set(g.GameID, fp); pgames++; plines += lines.length;
         } catch (e) { ok = false; }
@@ -170,7 +177,7 @@ export async function crawl(opts = {}) {
     if (isFull && levels.length > 0 && fail === 0 && done + held === subs.length && !timeUp()) {
       const at = Date.now();
       let prot = [];
-      try { prot = ((await getKey("pline-totals", { season })).rows || []).filter(r => !statSubs.has(r[1])); } catch (e) { prot = []; }
+      try { prot = ((await getKey("pline-totals", { season })).rows || []).filter(r => !statSubs.has(r[1]) && !/^[UN]\s?1[12](?!\d)/i.test(r[9] || "")); } catch (e) { prot = []; }
       const all = mem.concat(prot.map(r => ({ pid: r[0], season, ssid: r[1], tid: r[2], team: r[3], gp: r[4], g: r[5], a: r[6], u: r[7], gg: r[8], lv: r[9], yob: 0, src: "p" })));
       const cnt = new Map();
       for (const h of hashOf.values()) cnt.set(h, (cnt.get(h) || 0) + 1);
@@ -199,7 +206,7 @@ export async function crawl(opts = {}) {
     if (doneNow) await post({ season, done: 1, n: subs.length, v: isFull ? REG_V : 1 });
     log(`Säsong ${season}: ${levels.length} nivåer, ${subs.length} serier, ${saved} sparade (${rows} rader), ${same} oförändrade, ${fail} fel` +
       (held ? `, ${held} väntar (dygnets skrivningar slut)` : "") + (doneNow ? ", klar" : ", fortsätter nästa gång") +
-      (pgames ? `. Ur protokollen: ${pgames} matcher (${plines} rader) i ${pser} serier` : ""));
+      (pgames ? `. Ur protokollen: ${pgames} matcher (${plines} rader) i ${pser} serier` : "") + (nomatch ? `, ${nomatch} U11–U12-matcher stämde inte med resultatet` : ""));
   }
   log(`Totalt: ${st.calls} anrop, ${st.n429} gånger 429, ${st.written} skrivna rader, ${Math.round((Date.now() - t0) / 60e3)} min`);
   return st;

@@ -174,7 +174,7 @@ function tpImportGame(s,g,rep,sum,added){
   const gkX=tpGkTeam(rep,logs,oppId,home?g.AwayTeamAbbrv:g.HomeTeamAbbrv,gaT,gfT,s.ga.some(x=>x.mid===m.id&&x.so),end);
   m.gk=[...gkO].map(([j,x])=>{const pid=byLog(j);return pid?{pid,sv:x.sv,ga:x.ga,w:x.w,sec:x.sec}:null}).filter(Boolean);
   m.sheet=tpSheet(g,rep,logs,tid,gkO,gkX,sum);
-  delete m.nostats;delete m.ores;
+  delete m.nostats;delete m.ores;delete m.box;delete m.bx;
   if(roster.length){m.players=uniq([...jersey.values()]);m.gkd=uniq(gkd);if(fd.F.length||fd.D.length)m.fd={F:uniq(fd.F),D:uniq(fd.D)};else delete m.fd}
   fixSeason(s);
   return {pmSeen,skipped,teamPen};
@@ -257,7 +257,7 @@ function tpScheduleGame(s,g){
   const tid=s.tp.tid,home=g.HomeTeam===tid,date=normDate(g.GameDate);
   let m=s.matches.find(x=>x.gid===g.GameID);const isNew=!m;
   if(!m){m={id:uid(),gid:g.GameID,players:[]};s.matches.push(m)}
-  m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=Date.parse(date+"T"+(g.GameTime||"12:00:00"))||Date.now();m.type="serie";m.nores=true;delete m.nostats;delete m.ores;
+  m.date=date;m.opp=home?g.AwayTeamAbbrv:g.HomeTeamAbbrv;m.ts=Date.parse(date+"T"+(g.GameTime||"12:00:00"))||Date.now();m.type="serie";m.nores=true;delete m.nostats;delete m.ores;delete m.box;
   m.sheet=tpSheetBasic(g,tid);
   return isNew;
 }
@@ -291,10 +291,10 @@ async function tpSeriesData(s,all){
 }
 /* auto = hämtning i bakgrunden när appen öppnas: inget besked om inget nytt hittades, och fält
    som användaren skriver i ritas inte om. */
-async function tpSync(full,auto){
+async function tpSync(full,auto,boxId){
   const s=cur();if(!s||!s.tp||S.sync)return;
   S.sync={msg:T("Hämtar spelschemat…","Haetaan otteluohjelmaa…")};render(!auto);
-  const added=[],conf=[];let n=0,pm=false,skipped=0,teamPen=0,errMsg=null,nNew=0,nChk=0,nSched=0,nRes=0,noRep=0;
+  const added=[],conf=[];let n=0,pm=false,skipped=0,teamPen=0,errMsg=null,nNew=0,nChk=0,nSched=0,nRes=0,noRep=0,nBox=0;
   try{
     const {season,ssid,tid}=s.tp;
     /* Alla lags matcher i serien i samma anrop (teamid=0): behövs för tabellen */
@@ -332,16 +332,39 @@ async function tpSync(full,auto){
       if(r){if(tpResultGame(s,g))nRes++}else if(tpScheduleGame(s,g))nSched++;
     });
     /* Serier med slutresultat men utan protokoll (DeniedStats, t.ex. U11–U12) */
-    games.filter(g=>g.GameStatus===2&&!g.DeniedResults&&g.DeniedStats&&!skip.has(g.GameID)).forEach(g=>{
-      if(!have.has(g.GameID)){const c=clashWith(g);if(c){conf.push({sid:s.id,g,mid:c.id,res:true});return}}
-      if(tpResultGame(s,g))nRes++;
-    });
     /* Vad förbundet publicerar för serien: full, proto (protokoll men ingen seriestatistik), res, sched */
     s.tpLevel=games.some(g=>g.DeniedResults)?"sched":games.some(g=>g.DeniedStats)?"res":(s.tp.flags&&!s.tp.flags.stats)?"proto":"full";
     /* Serier med protokoll */
     const cut=new Date(Date.now()-TP_RECENT_DAYS*864e5).toISOString().slice(0,10);
     const done=games.filter(g=>g.GameStatus===2&&!g.DeniedResults&&!g.DeniedStats&&!skip.has(g.GameID));
     const byGid=new Map(s.matches.filter(m=>m.gid).map(m=>[m.gid,m]));
+    /* Slutresultat utan protokoll (DeniedStats, U11–U12): spelarnas siffror ur laguppställningen och
+       tidslinjen från Leijonat TV (085-u11u12.js). Det användaren själv fyllt i skrivs aldrig över
+       (utom när användaren ber om det, boxId). */
+    const hid=games.filter(g=>g.GameStatus===2&&!g.DeniedResults&&g.DeniedStats&&!skip.has(g.GameID));
+    const fpB=g=>TP_SHEET_V+":"+tpFp(g);
+    const needBox=g=>{const m=byGid.get(g.GameID);if(!m)return true;if(boxOwn(s,m))return m.id===boxId;
+      return full||normDate(g.GameDate)>=cut||(m.box?m.fp!==tpFp(g)||!m.sheet||(m.sheet.v||1)<TP_SHEET_V||m.sheet.tlx:m.bx!==fpB(g))};
+    const nHid=hid.filter(needBox).length;let iHid=0;
+    for(const g of hid){
+      const isNew=!byGid.has(g.GameID);
+      if(isNew){const c=clashWith(g);if(c){conf.push({sid:s.id,g,mid:c.id,res:true});continue}}
+      if(!needBox(g)){if(!byGid.get(g.GameID).box)tpResultGame(s,g);continue}
+      iHid++;S.sync={msg:T(`Hämtar match ${iHid} av ${nHid}…`,`Haetaan ottelua ${iHid}/${nHid}…`)};render(!auto);
+      const fresh=full||isNew||normDate(g.GameDate)>=cut||!byGid.get(g.GameID).box;
+      const [sum,lt]=await Promise.all([
+        tp("game/helpers/getsummary",{gameid:g.GameID,season,subSerieId:ssid,gamelength:g.GameEffTime||0,v:tpVer(g,fresh)}).catch(()=>null),ltvFetch(g.GameID,season)]);
+      const old=byGid.get(g.GameID),had=!!(old&&old.box);
+      if(old&&boxOwn(s,old)&&old.id!==boxId){tpResultGame(s,g);continue}
+      /* Leijonat TV svarade inte: behåll tidslinjen som redan finns */
+      if(!lt&&had&&old.fp===tpFp(g)&&old.sheet&&(old.sheet.ev||[]).length)continue;
+      if(tpBoxGame(s,g,sum,lt,added)){if(had)nChk++;else nBox++;continue}
+      /* Stämmer inte (eller svarade inte): en redan hämtad match behålls om resultatet är detsamma */
+      if(had&&old.fp===tpFp(g))continue;
+      if(had){old.players=[];delete old.box;delete old.gk;delete old.gkd;["goals","ga","pens"].forEach(k=>s[k]=s[k].filter(x=>x.mid!==old.id))}
+      if(tpResultGame(s,g))nRes++;
+      const m=s.matches.find(x=>x.gid===g.GameID);if(sum)m.bx=fpB(g);
+    }
     const stale=m=>!m.gk||!m.sheet||(m.sheet.v||1)<TP_SHEET_V;
     /* Hämta bara om: ny match, ändrat resultat, spelad nyligen, äldre sparformat eller full kontroll */
     const todo=done.filter(g=>{const m=byGid.get(g.GameID);return full||!m||m.fp!==tpFp(g)||normDate(g.GameDate)>=cut||stale(m)});
@@ -358,18 +381,18 @@ async function tpSync(full,auto){
     }
     s.tpAt=new Date().toISOString();
     if(pm){s.pm=true;s.pmOff=true}
-    const parts=nNew?[T(nNew+" nya matcher",nNew+" uutta ottelua")]:nSched||nRes?[]:[T("Inga nya matcher","Ei uusia otteluita")];
+    const parts=nNew?[T(nNew+" nya matcher",nNew+" uutta ottelua")]:nSched||nRes||nBox?[]:[T("Inga nya matcher","Ei uusia otteluita")];
     if(nChk)parts.push(T(nChk+" kontrollerade",nChk+" tarkistettu"));
     if(nSched)parts.push(T(nSched+" matcher från schemat",nSched+" ottelua otteluohjelmasta"));
-    if(nRes)parts.push(T(nRes+" matcher med slutresultat",nRes+" ottelua lopputuloksineen"));
+    if(nBox)parts.push(T(nBox+" matcher med spelarstatistik",nBox+" ottelua pelaajatilastoineen"));
+    if(nRes)parts.push(T(nRes+" matcher med bara slutresultat",nRes+" ottelua, joista vain lopputulos"));
     if(noRep)parts.push(T(noRep+" matcher saknar protokoll i tulospalvelu",noRep+" ottelulta puuttuu pöytäkirja tulospalvelussa"));
     if(s.tpLevel==="sched")parts.push(T("förbundet publicerar inga resultat eller protokoll för serien","liitto ei julkaise sarjan tuloksia eikä pöytäkirjoja"));
-    else if(s.tpLevel==="res")parts.push(T("förbundet publicerar inga matchprotokoll för serien","liitto ei julkaise sarjan otteluraportteja"));
     if(added.length)parts.push(T(added.length+" nya spelare",added.length+" uutta pelaajaa"));
     if(pm)parts.push(T("+/- hämtades","+/- haettiin"));
     if(skipped)parts.push(T(skipped+" mål utan målskytt hoppades över",skipped+" maalia ilman maalintekijää ohitettiin"));
     if(conf.length)parts.push(T(conf.length+" match(er) behöver ditt val",conf.length+" ottelua odottaa valintaasi"));
-    if(!auto||nNew||nRes||nSched||conf.length||added.length)toast(parts.join(" · ")+".");
+    if(!auto||nNew||nRes||nBox||nSched||conf.length||added.length)toast(parts.join(" · ")+".");
   }catch(e){errMsg=e.message}
   S.conflicts=S.conflicts.filter(c=>c.sid!==s.id).concat(conf);
   S.sync=null;
@@ -400,17 +423,19 @@ function resolveConflict(i,choice){
   toast(T("Sparat.","Tallennettu."));changed(false);
 }
 
-/* Förklaring när förbundet döljer resultat eller protokoll för serien */
+/* Förklaring när förbundet döljer resultat (U10) eller när U11–U12-matcher saknar spelarstatistik */
 function levelInfo(s,compact){
   if(!s||!s.tp||(s.tpLevel!=="sched"&&s.tpLevel!=="res"))return "";
   const own=s.goals.length+s.ga.length+s.pens.length>0;
+  if(s.tpLevel==="res"){
+    const hid=s.matches.filter(m=>m.gid&&(m.box||m.nostats)),miss=hid.filter(m=>m.nostats&&!boxOwn(s,m)).length;
+    if(!miss)return "";
+    if(miss<hid.length)return `<p class="note info1">${T(`${miss} av ${hid.length} matcher saknar spelarstatistik och räknas inte i listorna. Spelare och mål kan ni fylla i under Matcher.`,`${miss}/${hid.length} ottelusta puuttuu pelaajatilastot, eikä niitä lasketa listoihin. Pelaajat ja maalit voitte täyttää kohdassa Ottelut.`)}</p>`;
+    return `<div class="card info"><h2>${T("Ingen spelarstatistik ännu","Ei vielä pelaajatilastoja")}</h2><p>${T("Slutresultaten finns, men spelarnas statistik saknas eller stämmer inte med resultaten. Tabellen räknas ut från resultaten. Spelare och mål kan ni fylla i under Matcher.","Lopputulokset löytyvät, mutta pelaajatilastot puuttuvat tai eivät täsmää tulosten kanssa. Sarjataulukko lasketaan tuloksista. Pelaajat ja maalit voitte täyttää kohdassa Ottelut.")}</p></div>`;
+  }
   if(compact&&own)return `<p class="note info1">${T("Förbundet publicerar ingen spelarstatistik för serien, så listan bygger på det ni själva fyllt i.","Liitto ei julkaise sarjan pelaajatilastoja, joten lista perustuu itse täyttämiinne tietoihin.")}</p>`;
-  const txt=s.tpLevel==="sched"
-    ?T("Förbundet publicerar inga resultat eller matchprotokoll för de yngsta åldersgrupperna, så hämtningen har inte misslyckats. Matcherna finns under Matcher, där ni kan fylla i resultat, spelare och mål.",
-       "Liitto ei julkaise nuorimpien ikäluokkien tuloksia eikä pöytäkirjoja, joten haku ei ole epäonnistunut. Ottelut löytyvät kohdasta Ottelut, jossa voitte täyttää tuloksen, pelaajat ja maalit.")
-    :T("Förbundet publicerar slutresultat men inga matchprotokoll för serien, så hämtningen har inte misslyckats. Tabellen räknas ut från resultaten. Spelare och mål kan ni fylla i under Matcher.",
-       "Liitto julkaisee sarjan lopputulokset, mutta ei pöytäkirjoja, joten haku ei ole epäonnistunut. Sarjataulukko lasketaan tuloksista. Pelaajat ja maalit voitte täyttää kohdassa Ottelut.");
-  return `<div class="card info"><h2>${s.tpLevel==="sched"?T("Inga resultat i tulospalvelu","Ei tuloksia tulospalvelussa"):T("Inga matchprotokoll i tulospalvelu","Ei otteluraportteja tulospalvelussa")}</h2><p>${txt}</p></div>`;
+  return `<div class="card info"><h2>${T("Inga resultat i tulospalvelu","Ei tuloksia tulospalvelussa")}</h2><p>${T("Förbundet publicerar inga resultat eller matchprotokoll för de yngsta åldersgrupperna, så hämtningen har inte misslyckats. Matcherna finns under Matcher, där ni kan fylla i resultat, spelare och mål.",
+       "Liitto ei julkaise nuorimpien ikäluokkien tuloksia eikä pöytäkirjoja, joten haku ei ole epäonnistunut. Ottelut löytyvät kohdasta Ottelut, jossa voitte täyttää tuloksen, pelaajat ja maalit.")}</p></div>`;
 }
 function tpCard(){
   return `<div class="card"><h2>${T("Hämta automatiskt","Hae automaattisesti")}</h2><p class="note" style="margin:0 0 10px">${T("Finns laget i tulospalvelu.leijonat.fi hämtas matcher, mål, assist och utvisningar automatiskt.","Jos joukkue on tulospalvelu.leijonat.fi-palvelussa, ottelut, maalit, syötöt ja jäähyt haetaan automaattisesti.")}</p><button class="btn primary wide" data-a="lk-link">${T("Koppla till tulospalvelu","Yhdistä tulospalveluun")}</button></div>`;

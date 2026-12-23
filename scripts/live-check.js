@@ -107,7 +107,7 @@ async function perPlayerProbe(A) {
     }
     return null;
   };
-  for (const [label, re, needStats] of [["U20", /^U20 SM/, true], ["U13", /^U13 Valkoinen/, false]]) {
+  for (const [label, re, needStats] of [["U20", /^U20 SM/, true], ["U13", /^U13 Valkoinen/, false], ["U12", /^U12/, false]]) {
     const t = await find(re, needStats);
     check(!!t, `${label}: hittade en serie och ett lag`);
     if (!t) continue;
@@ -119,7 +119,12 @@ async function perPlayerProbe(A) {
     check(!errored, `${label}: hämtningen gick igenom`);
     const full = s.matches.filter(m => A.locked(m));
     check(s.players.length > 5, `${label}: truppen (${s.players.length} spelare)`);
-    if (full.length) {
+    if (label === "U12") {
+      // Protokollen är dolda: spelarnas siffror kommer ur laguppställningen och ska stämma med resultatet
+      const hid = s.matches.filter(m => m.gid && (m.box || m.nostats)), ok = hid.filter(m => m.box);
+      if (hid.length) check(ok.length >= hid.length * 0.8, `${label}: spelarstatistik som stämmer med resultatet (${ok.length}/${hid.length} matcher, tidslinje i ${ok.filter(m => m.sheet.ev.length).length})`);
+      else console.log(`INFO ${label}: inga spelade matcher ännu den här säsongen`);
+    } else if (full.length) {
       check(full.every(m => m.sheet && Array.isArray(m.sheet.ev)), `${label}: matchprotokoll för ${full.length} matcher`);
       const goals = s.goals.length + s.ga.length;
       check(goals > 0, `${label}: mål i protokollen (${goals})`);

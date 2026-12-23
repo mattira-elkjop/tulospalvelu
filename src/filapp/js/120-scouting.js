@@ -297,12 +297,14 @@ function ownCareerRows(id){
     const ms=s.matches.filter(m=>m.gid&&m.type==="serie"&&uniq(m.players).includes(p.id));
     if(!ms.length)return;
     const ids=new Set(ms.map(m=>m.id));
-    const g=s.goals.filter(x=>ids.has(x.mid)&&!x.so&&x.scorer===p.id).length;
-    const a=s.goals.filter(x=>ids.has(x.mid)&&!x.so&&(x.a1===p.id||x.a2===p.id)).length;
-    const u=s.pens.filter(x=>ids.has(x.mid)&&x.pid===p.id).reduce((t,x)=>t+(Number(x.min)||0),0);
+    const bx=ms.filter(m=>m.box),inBox=new Set(bx.map(m=>m.id)),bs=f=>bx.reduce((t,m)=>t+m.box.filter(b=>b.pid===p.id).reduce((k,b)=>k+b[f],0),0);
+    const gl=s.goals.filter(x=>ids.has(x.mid)&&!inBox.has(x.mid)&&!x.so);
+    const g=bs("g")+gl.filter(x=>x.scorer===p.id).length;
+    const a=bs("a")+gl.filter(x=>x.a1===p.id||x.a2===p.id).length;
+    const u=bs("u")+s.pens.filter(x=>ids.has(x.mid)&&x.pid===p.id).reduce((t,x)=>t+(Number(x.min)||0),0);
     /* Som serielistan: gp = alla matcher, mål/assist/utvisningar totalt. Målvaktsfälten som målvaktslistan:
        gg = matcher som målvakt (roleIn), gpl = i mål, gga/gsv från protokollen. */
-    const gkm=ms.filter(m=>roleIn(m,p)==="MV"),gks=ms.flatMap(m=>(m.gk||[]).filter(q=>q.pid===p.id));
+    const gkm=ms.filter(m=>roleIn(m,p)==="MV"),gks=ms.flatMap(m=>(m.gk||[]).filter(q=>q.pid===p.id&&q.sv!=null));
     out.push({season:s.tp.season,ssid:s.tp.ssid,sn:s.serie,t:s.tp.abbr||s.lag,tid:s.tp.tid,gp:ms.length,g,a,u,own:true,
       gq:1,gg:gkm.length,gpl:new Set(ms.filter(m=>(m.gk||[]).some(q=>q.pid===p.id)).map(m=>m.id)).size,gga:gks.reduce((t,q)=>t+(q.ga||0),0),gsv:gks.reduce((t,q)=>t+(q.sv||0),0)});
   });

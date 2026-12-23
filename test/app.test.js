@@ -13,7 +13,7 @@ const EXPOSE = `
  viewPlayer,playerGames,streaks,pById,teamStats,viewTeam,icsText,scheduleCard,upcoming,saveEvent,openEditor,fMatches,filterLabel,locked,T,render,viewLista,viewMatches,viewMatch,setMid,
  views,seriesRankOf,shareText,ownData,unsaved,previewCard,teamForm,meetings,sheetStats,penReason,
  careerLoad,careerReg,REG,ownCareerRows,clipsLoad,viewScout,scoutInfo,searchPlayers,tpSeasonNow,viewPlayers,get SC(){return SC},get FOL(){return FOL},
- linkSave,fiOtt,exclSheet,exclCount,exclBtn,penRsnMap,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,hasFD,viewSeries,
+ linkSave,fiOtt,exclSheet,exclCount,exclBtn,penRsnMap,INFO,INFO_ALL,infoSheet,infoShow,advTeamCards,gameStateCard,careerTotals,pctCard,brkCard,brkLoad,brkNames,BRKN,penCat,ppSecs,advTeam,advPlayerCards,gameStates,pointPairs,icePairs,pairsCards,roleFD,playerFD,ltvDedup,boxOwn,hasFD,viewSeries,
  get D(){return D},set D(v){D=v},setSid:v=>{sid=v},setLang:v=>{LANG=v},getPlayers:()=>players};`;
 
 const TID = 100, OPP = 200;
@@ -437,11 +437,92 @@ test("serie med resultat men utan protokoll (U11–U12): officiellt resultat, ta
   assert.equal(A.locked(m1), false, "spelare och mål kan fyllas i");
   assert.equal(s.tpLevel, "res");
   assert.equal(s.tpTable.rows[0].name, "Hem");
-  assert.match(A.viewLista(), /Inga matchprotokoll i tulospalvelu/);
-  assert.match(A.S.toast.text, /2 matcher med slutresultat/);
+  assert.match(A.viewLista(), /Ingen spelarstatistik ännu/);
+  assert.match(A.S.toast.text, /2 matcher med bara slutresultat/);
   const imp = A.parseImport(A.toCSV());
   const im = imp.seasons[0].matches.find(m => m.gid === 4001);
   assert.equal(im.nostats, true); assert.deepEqual([...im.ores], [6, 3]);
+});
+
+/* U12: hemma 3–1. Laguppställningen har siffror per spelare, Leijonat TV tidslinjen (mål 2 är rättat: den
+   gamla händelsen ligger kvar med samma spelare och registreringstid) */
+function u12Data() {
+  const R = (id, nr, role, o = {}) => ({ ...P(id, "Testi", "SPELARE" + id, nr, role), Goals: 0, Assists: 0, PenMin: 0, GA: 0, Saves: 0, ...o });
+  const g = game(4001, "10.10.2026", { HomeGoals: 3, AwayGoals: 1, DeniedStats: 1, GameEffTime: 3000, PeriodSummary: { PlayedPeriods: 2, PeriodGoals: { Home: [1, 2], Away: [1, 0] } } });
+  const sum = { HomeTeamGameRoster: { Players: [R(1, 5, "KP", { Goals: 2, PenMin: 1 }), R(2, 11, "KP", { Goals: 1, Assists: 2 }), R(3, 90, "MV", { GA: 1, Saves: 12, Assists: 1 }), R(4, 7, "KP")] },
+    AwayTeamGameRoster: { Players: [R(21, 9, "KP", { Goals: 1 }), R(22, 30, "MV", { GA: 3, Saves: 20 })] } };
+  const E = (extId, eventType, teamType, period, timeInSecs, pid, as = [], o = {}) => ({ extId, eventType, teamType, period, timeInSecs, timeStamp: new Date(Date.parse("2026-10-10T09:05:00Z") + timeInSecs * 1000).toISOString(), actionPlayer: { extId: String(pid) }, assistingPlayers: as.map(x => ({ extId: String(x) })), ...o });
+  const g2 = E(12, "GOAL", "HOME", 2, 1600, 2, [1]);
+  const evs = [E(10, "GOAL", "HOME", 1, 100, 1, [2]), E(11, "GOAL", "AWAY", 1, 700, 21), g2, { ...g2, extId: 15, assistingPlayers: [{ extId: "3" }] }, E(13, "GOAL", "HOME", 2, 2900, 1, [2]), E(14, "PENALTY", "HOME", 2, 2000, 1, [], { name: "Koukkaaminen" })];
+  return { games: [g], reports: {}, rosters: {}, sum, ltv: { b: { 4001: [{ id: 77, extId: "4001", streamStart: "2026-10-10T09:00:00Z" }] }, ev: { 77: evs } },
+    get tp() { return { "game/helpers/getsummary": () => this.sum }; } };
+}
+
+test("U11–U12: spelarstatistik ur laguppställningen, tidslinje från Leijonat TV", async () => {
+  const A = makeApp(u12Data());
+  await A.tpSync(false);
+  const s = A.cur(), m = matchByGid(A, 4001);
+  assert.ok(!A.calls.includes("gamereport/getgamereportdata"));
+  assert.equal(A.locked(m), true);
+  assert.deepEqual([...A.score(m)], [3, 1]);
+  const row = nr => { const r = stat(A, nr); return [r.gp, r.g, r.a, r.u]; };
+  assert.deepEqual(row(5), [1, 2, 0, 1]); assert.deepEqual(row(11), [1, 1, 2, 0], "målen räknas inte dubbelt"); assert.deepEqual(row(7), [1, 0, 0, 0]);
+  const mv = stat(A, 90);
+  assert.deepEqual([mv.gp, mv.ggp, mv.gas, mv.sv, mv.gga, mv.gw], [0, 1, 1, 12, 1, 1]);
+  assert.equal(m.sheet.ev.filter(e => e.k === "g").length, 4, "den rättade händelsen räknas en gång");
+  assert.deepEqual(plain(m.sheet.ev.filter(e => e.k === "g")[2].a1[0]), 90, "den senaste versionen av målet gäller");
+  assert.equal(m.ltv.id, 77);
+  assert.match(A.viewLista(), /<b>1<\/b> matcher · <b>3<\/b> mål · <b>1<\/b> insläppta · <b>1<\/b> utv\.min/);
+  assert.doesNotMatch(A.viewLista(), /saknar spelarstatistik|Ingen spelarstatistik/);
+  A.setMid(m.id); A.S.mtab = "ev";
+  assert.match(A.viewMatch(m), /Hakning/); assert.match(A.viewMatch(m), /2\. perioden/);
+  A.S.mtab = "st"; assert.match(A.viewMatch(m), /inga siffror för powerplay/); assert.doesNotMatch(A.viewMatch(m), /Mål i powerplay/);
+  assert.equal(A.teamStats([m]).spGames, 0, "inget powerplay räknas");
+  assert.equal(A.advTeam([m]).pen.gp, 0);
+  assert.equal(A.gameStates([m]).first.us.w, 1);
+  assert.equal(A.ownCareerRows(1)[0].g, 2);
+  assert.equal(A.ownData(), false, "inget att säkerhetskopiera");
+  // samma siffror efter CSV, och +/- som fyllts i finns kvar efter ny hämtning
+  const imp = A.parseImport(A.toCSV());
+  assert.equal(imp.warnings.length, 0, imp.warnings.join("\n"));
+  const im = imp.seasons[0].matches[0];
+  assert.deepEqual(plain(im.box.map(b => [b.g, b.a, b.u])), plain(m.box.map(b => [b.g, b.a, b.u])));
+  assert.ok(!im.nostats); assert.deepEqual([...im.ores], [3, 1]);
+  s.goals[0].ice = [s.players[0].id];
+  await A.tpSync(true);
+  assert.equal(s.goals.length, 3); assert.equal(s.goals.filter(x => x.ice.length).length, 1);
+  // koppla loss: samma summor, nu som händelser
+  A.click({ a: "m-detach" }); A.click({ a: "m-detach" });
+  assert.ok(!m.gid && !m.box); assert.deepEqual([...A.score(m)], [3, 1]);
+  assert.deepEqual(row(5), [1, 2, 0, 1]); assert.deepEqual(row(11), [1, 1, 2, 0]);
+});
+
+test("U11–U12: siffror som inte stämmer används inte, och egna uppgifter skrivs inte över", async () => {
+  // Tidslinjen ger ett annat antal assist: siffrorna gäller, men ingen tidslinje
+  let d = u12Data(); d.ltv.ev[77] = d.ltv.ev[77].filter(e => e.extId !== 15);
+  let A = makeApp(d); await A.tpSync(false);
+  let m = matchByGid(A, 4001);
+  assert.ok(m.box); assert.equal(m.sheet.ev.length, 0); assert.equal(A.cur().goals.length, 0);
+  A.setMid(m.id); A.S.mtab = "ev";
+  assert.match(A.viewMatch(m), /inte när målen gjordes/);
+  assert.equal(A.gameStates([m]).gp, 0);
+  A.click({ a: "m-detach" }); A.click({ a: "m-detach" });
+  assert.deepEqual([stat(A, 5).g, stat(A, 11).g, stat(A, 11).a, stat(A, 90).gas], [2, 1, 2, 1], "summorna finns kvar utan tidslinje");
+  // Leijonat TV svarar inte: statistiken hämtas ändå
+  d = u12Data(); d.ltv = null; A = makeApp(d); await A.tpSync(false);
+  assert.equal(stat(A, 5).g, 2); assert.equal(matchByGid(A, 4001).sheet.tlx, 1, "tidslinjen provas igen");
+  // Spelarnas mål är inte lagets officiella mål: ingen statistik
+  d = u12Data(); d.sum.HomeTeamGameRoster.Players[0].Goals = 1; A = makeApp(d); await A.tpSync(false);
+  m = matchByGid(A, 4001);
+  assert.equal(m.nostats, true); assert.equal(m.players.length, 0); assert.equal(stat(A, 5).g, 0);
+  assert.match(A.viewLista(), /Ingen spelarstatistik ännu/);
+  // Egna uppgifter i matchen: skrivs inte över förrän användaren ber om det
+  d.sum = u12Data().sum; m.players = [A.cur().players[0].id];
+  await A.tpSync(true);
+  assert.ok(!m.box); assert.equal(m.players.length, 1);
+  A.setMid(m.id); assert.match(A.viewMatch(m), /Hämta statistiken från tulospalvelu/);
+  await A.tpSync(false, false, m.id);
+  assert.ok(m.box); assert.equal(stat(A, 5).g, 2);
 });
 
 test("serie utan resultat (U10): förklaring i Lista och i hämtningsbeskedet", async () => {

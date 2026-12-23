@@ -1,8 +1,9 @@
 /* ---------- vyer ---------- */
 function banner(){
   const s=cur(),ms=fMatches(),ids=new Set(ms.map(m=>m.id));
-  const g=s.goals.filter(x=>ids.has(x.mid)).length,ga=s.ga.filter(x=>ids.has(x.mid)).length;
-  const mins=s.pens.filter(x=>ids.has(x.mid)).reduce((t,x)=>t+(Number(x.min)||0),0);
+  const bx=ms.filter(m=>m.box),inBox=new Set(bx.map(m=>m.id)),n=L=>L.filter(x=>ids.has(x.mid)&&!inBox.has(x.mid)).length;
+  const g=n(s.goals)+bx.reduce((t,m)=>t+m.ores[0],0),ga=n(s.ga)+bx.reduce((t,m)=>t+m.ores[1],0);
+  const mins=s.pens.filter(x=>ids.has(x.mid)).reduce((t,x)=>t+(Number(x.min)||0),0)+bx.reduce((t,m)=>t+m.box.reduce((k,b)=>k+b.u,0),0);
   const sit=fsit(),gs=sit?s.goals.filter(x=>ids.has(x.mid)&&!x.so&&x[sit]).length:0;
   const tot=sit?`<b>${gs}</b> ${sit==="pp"?T("mål i powerplay","ylivoimamaalia"):T("mål i boxplay","alivoimamaalia")} · <b>${ms.length}</b> ${T("matcher","ottelua")}`
     :`<b>${ms.length}</b> ${T("matcher","ottelua")} · <b>${g}</b> ${T("mål","maalia")}${ga?` · <b>${ga}</b> ${T("insläppta","päästettyä")}`:""} · <b>${mins}</b> ${T("utv.min","jäähymin")}`;
@@ -136,12 +137,13 @@ function teamStats(ms){
     const d=f-a;if(!R.best||d>R.best.d)R.best={m,f,a,d};if(!R.worst||d<R.worst.d)R.worst={m,f,a,d};
     if(sh&&sh.ps&&sh.ps.g&&sh.ps.g.length>1){
       const n=Math.min(sh.ps.n||0,sh.ps.g.length-1),tot=sh.ps.g.length-1,o=v=>sh.home?v[0]:v[1],x=v=>sh.home?v[1]:v[0];
-      for(let i=0;i<n;i++){const g=pair(sh.ps.g[i]);if(!g)continue;R.per[i]=R.per[i]||{f:0,a:0,gp:0};R.per[i].f+=o(g);R.per[i].a+=x(g);R.per[i].gp++}
+      /* En enda period (U11–U12, turneringar) säger inget om perioderna */
+      for(let i=0;i<n&&n>1;i++){const g=pair(sh.ps.g[i]);if(!g)continue;R.per[i]=R.per[i]||{f:0,a:0,gp:0};R.per[i].f+=o(g);R.per[i].a+=x(g);R.per[i].gp++}
       const sv=pair((sh.ps.sv||[])[tot]),gg=pair(sh.ps.g[tot]);
       if(sv&&gg){R.shotGames++;R.shots+=x(sv)+o(gg);R.shotsA+=o(sv)+x(gg)}
       const pm=pair((sh.ps.pim||[])[tot]);if(pm){R.pimGames++;R.pim+=o(pm);R.pimA+=x(pm)}
     }
-    if(sh&&Array.isArray(sh.ev)&&locked(m)){
+    if(sh&&Array.isArray(sh.ev)&&locked(m)&&!m.box){
       const own=sh.home?"h":"a",pens=sh.ev.filter(e=>e.k==="u"&&[2,4,5].includes(e.min)),key=e=>e.t+"|"+e.min;
       const ownK=pens.filter(e=>e.s===own).map(key),oppK=pens.filter(e=>e.s!==own).map(key);
       for(let i=ownK.length-1;i>=0;i--){const j=oppK.indexOf(ownK[i]);if(j>-1){oppK.splice(j,1);ownK.splice(i,1)}}

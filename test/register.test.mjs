@@ -163,6 +163,36 @@ test("nattligt jobb: serie utan spelarstatistik räknas ur protokollen, bara nya
   assert.deepEqual(c.rows.map(r => [r.gp, r.src || ""]), [[30, ""]]);
 });
 
+test("nattligt jobb: U11–U12 ur laguppställningen, bara siffror som stämmer med resultatet och bara pågående säsong", async () => {
+  const e = env(), H = [{ PersonID: 101, RoleAbbrv: "MV", GA: 1, Saves: 9 }, { PersonID: 107, RoleAbbrv: "KP", Goals: 2, Assists: 1, PenMin: 1 }];
+  const G = { ...GAME, HomeGoals: 2, AwayGoals: 1, DeniedStats: 1 };
+  const calls = [], posted = [];
+  const fetchFn = async (url, init) => {
+    const u = new URL(url), p = u.pathname.slice(1);
+    if (p === "ingest" && init && init.body) posted.push(JSON.parse(init.body));
+    if (["ingest", "crawl-state", "pline-totals", "norms"].includes(p)) return call(e, p + (u.search || ""), init);
+    calls.push(u.searchParams.get("season") + " " + p);
+    const J = b => new Response(JSON.stringify(b), { status: 200 });
+    if (p === "helpers/getlevels") return J([{ LevelID: 1, LevelName: "U12 sarja" }]);
+    if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+    if (p === "serie/helpers/getsubseries") return J([{ subSerieId: 77, subSerieName: "U12 lohko 1" }]);
+    if (p === "helpers/getplayers") return J({ Players: [] });
+    if (p === "helpers/getgames") return J([{ Games: [G] }]);
+    if (p === "game/helpers/getsummary") return J({ HomeTeamGameRoster: { Players: H }, AwayTeamGameRoster: { Players: [{ PersonID: 233, RoleAbbrv: "KP", Goals: 0 }] } });
+    return new Response("{}", { status: 404 });
+  };
+  await crawl({ fetch: fetchFn, sleep: async () => {}, gap: 0, season: 2027, seasons: 2, key: KEY, log: () => {} });
+  assert.ok(!calls.some(c => /getgamereportdata/.test(c)), "dolda protokoll efterfrågas inte");
+  assert.equal(calls.filter(c => c === "2027 game/helpers/getsummary").length, 1);
+  assert.equal(calls.filter(c => c === "2026 game/helpers/getsummary").length, 0);
+  let c = await (await call(e, "career?pid=107")).json();
+  assert.deepEqual(c.rows.map(r => [r.season, r.gp, r.g, r.a, r.u, r.lv]), [[2027, 1, 2, 1, 1, "U12 sarja"]]);
+  c = await (await call(e, "career?pid=101")).json();
+  assert.deepEqual(c.rows.map(r => [r.gg, r.gpl, r.gga, r.gsv]), [[1, 1, 1, 9]]);
+  c = await (await call(e, "career?pid=233")).json();
+  assert.equal(c.rows.length, 0, "bortalagets mål stämmer inte (0, officiellt 1)");
+});
+
 test("register: nivåns hela lista i varje delserie räknas en gång och ersätter spelarens andra rader på nivån", async () => {
   const e = env();
   // Delserierna 21–23 ger samma lista (hela nivåns, även medaljmatcherna), 24 är medaljmatcherna, 30 en annan nivå

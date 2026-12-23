@@ -70,7 +70,7 @@ const advLink=()=>S.shot?"":`<p class="advlink"><button class="link" data-a="adv
 
 /* Händelser i en låst match ur eget lags perspektiv. own = "h" eller "a". */
 function matchEvents(m){
-  const sh=m.sheet;if(!sh||!Array.isArray(sh.ev)||!locked(m))return null;
+  const sh=m.sheet;if(!sh||!Array.isArray(sh.ev)||!locked(m)||(m.box&&!sh.ev.length))return null;
   return {sh,own:sh.home?"h":"a",ev:sh.ev};
 }
 /* Ställningen (eget, motståndare) strax före tiden t (sekunder), ur målen i protokollet */
@@ -81,6 +81,7 @@ function scoreAt(x,t){
 }
 /* Periodens längd: 15 min i U13 (45 min match), annars 20. Ur matchens speltid om den finns. */
 const perLen=x=>{
+  if(x.sh.pl)return x.sh.pl; /* U11–U12: speltiden delad med antalet perioder */
   const gk=(x.sh.gk||[]).filter(q=>q.s===x.own).reduce((t,q)=>t+(q.sec||0),0);
   if(gk>600)return gk>3000?1200:900;
   return Math.max(0,...x.ev.filter(e=>e.p<=3).map(e=>e.t))>2700?1200:900;
@@ -91,7 +92,7 @@ function advTeam(ms){
   const s=cur(),cats=Object.fromEntries(PEN_CATS().map(([k])=>[k,[0,0]]));
   const R={pp:{gp:0,sec:0,secA:0,g:0,ga:0},pen:{gp:0,n:[0,0],big:[0,0],cats,det:{},per:[],last2:[0,0],state:{lead:[0,0],tie:[0,0],trail:[0,0]}}};
   ms.forEach(m=>{
-    const x=matchEvents(m);if(!x)return;
+    const x=matchEvents(m);if(!x||m.box)return;
     const ps=x.sh.ps||{},ppm=Array.isArray(ps.ppm)?ps.ppm:null;
     if(ppm&&ppm.length){
       const tot=ppSecs(ppm[ppm.length-1]);
@@ -193,7 +194,7 @@ function gameStates(ms){
       else{R.resp.oppAfter++;if(n&&own(n)&&n.t-e.t<=120)R.resp.gf++}
     });
     if(f2==null)f2=[f,a];
-    const d2=f2[0]-f2[1];R.after2[d2>0?"lead":d2<0?"trail":"tie"][r]++;
+    const d2=f2[0]-f2[1];if(!(m.box&&(x.sh.ps||{}).n<3))R.after2[d2>0?"lead":d2<0?"trail":"tie"][r]++;
     if(minD<=-2)R.back[r]++;
     if(maxD>=2)R.blown[r]++;
   });

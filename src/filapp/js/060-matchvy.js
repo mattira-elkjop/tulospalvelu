@@ -9,8 +9,8 @@ function matchHeader(m,links){
   const s=cur(),sh=m.sheet,sc=score(m),x=gameSides(m);
   const hs=sc?(x.home?sc[0]:sc[1]):null,as=sc?(x.home?sc[1]:sc[0]):null;
   const ft=sh&&sh.ft,status=!sc?T("Inget resultat","Ei tulosta"):ft===2?T("Efter förlängning","Jatkoajalla"):ft===3?T("Efter straffläggning","Voittolaukauksin"):T("Slut","Päättynyt");
-  const per=sh&&sh.ps&&sh.ps.n?sh.ps.g.slice(0,sh.ps.n).map(v=>String(v).replace("-","–")).join(", "):"";
-  const info=[sh&&sh.time,sh&&sh.rink,sh&&sh.spec?sh.spec+" "+T("åskådare","katsojaa"):""].filter(Boolean).join(" · ");
+  const per=sh&&sh.ps&&sh.ps.n&&!(sh.box&&sh.ps.n<2)?sh.ps.g.slice(0,sh.ps.n).map(v=>String(v).replace("-","–")).join(", "):"";
+  const info=[sh&&sh.time,sh&&sh.rink,sh&&sh.spec?sh.spec+" "+T("åskådare","katsojaa"):"",sh&&sh.small?T("Smålagsspel","Pienpeli"):""].filter(Boolean).join(" · ");
   const tn=(n,cls)=>`<div class="tn ${cls}">${logo(n,"l")}<span>${esc(n)}</span></div>`;
   const share=!S.shot&&m.sheet&&Array.isArray(m.sheet.ev)&&locked(m)?`<button class="iconbtn mshare" data-a="img" title="${T("Dela som bild","Jaa kuvana")}" aria-label="${T("Dela som bild","Jaa kuvana")}">${ic("share")}</button>`:"";
   return `<div class="card mhead">${share}<div class="mdate">${esc(cap1(fmtDate(m.date)))} · ${esc(MT()[mtype(m)][0])}</div>
@@ -74,6 +74,8 @@ function sheetTimeline(m){
   if(lastP)out+="</div>";
   return out||`<div class="card empty">${T("Inga händelser i protokollet.","Pöytäkirjassa ei ole tapahtumia.")}</div>`;
 }
+/* Räddningar och minuter saknas ibland (U11–U12) */
+const gkPct=q=>q.sv==null?"–":fmtPct(q.sv+q.ga?q.sv/(q.sv+q.ga):-1),gkMin=q=>q.sec==null?"–":Math.round(q.sec/60);
 function sheetStats(m){
   const sh=m.sheet,ps=sh.ps||{};
   let html="";
@@ -89,16 +91,18 @@ function sheetStats(m){
     if(rows.length)html+=`<div class="card"><h2>${T("Matchen i siffror","Ottelu numeroina")}</h2>${cmpHead(sh.h,sh.a)}${cmpRows(rows)}</div>`;
   }
   const tr=sd=>` class="${sd}${(sd==="h")===sh.home?" own":""}"`;
-  if(ps.g&&ps.g.length>1){
+  if(ps.g&&ps.g.length>1&&!(sh.box&&ps.n<2)){
     const n=Math.min(ps.n||ps.g.length-1,ps.g.length-1),idx=[...Array(n).keys(),ps.g.length-1];
     const cols=idx.map((i,k)=>k===idx.length-1?"Tot":i<3?String(i+1):i===3?T("FL","JA"):T("SL","VL"));
     const G=i=>pair(ps.g[i]),SV=i=>pair((ps.sv||[])[i]);
     const shots=i=>{const g=G(i),v=SV(i);return g&&v?[v[1]+g[0],v[0]+g[1]]:null};
     const row=(label,ok,f)=>ok?`<tr class="ps"><td colspan="${cols.length+1}">${label}</td></tr>`+["h","a"].map((sd,j)=>`<tr${tr(sd)}><td>${logo(sd==="h"?sh.h:sh.a,"s")}${esc(sd==="h"?sh.h:sh.a)}</td>${idx.map(i=>{const v=f(i);return `<td>${v?v[j]:"–"}</td>`}).join("")}</tr>`).join(""):"";
+    const has=a=>(a||[]).slice(0,n).some(pair);
     html+=`<div class="card"><h2>${T("Perioder","Erät")}</h2><table class="pt"><thead><tr><th></th>${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>
-      ${row(T("Mål","Maalit"),1,G)}${row(T("Skott på mål","Laukaukset maalia kohti"),(ps.sv||[]).length,shots)}${row(T("Räddningar","Torjunnat"),(ps.sv||[]).length,SV)}${row(T("Utvisningsminuter","Jäähyminuutit"),(ps.pim||[]).length,i=>pair(ps.pim[i]))}${row(T("Mål i powerplay","Ylivoimamaalit"),(ps.pp||[]).length,i=>pair(ps.pp[i]))}${row(infoLbl("ppt","match",T("Tid i powerplay","Ylivoima-aika")),S.adv&&ppTimeTotal(ps),i=>{const v=ppSecs((ps.ppm||[])[i]);return v&&v.map(fmtMS)})}</tbody></table></div>`;
+      ${row(T("Mål","Maalit"),1,G)}${row(T("Skott på mål","Laukaukset maalia kohti"),has(ps.sv),shots)}${row(T("Räddningar","Torjunnat"),has(ps.sv),SV)}${row(T("Utvisningsminuter","Jäähyminuutit"),has(ps.pim),i=>pair(ps.pim[i]))}${row(T("Mål i powerplay","Ylivoimamaalit"),(ps.pp||[]).length,i=>pair(ps.pp[i]))}${row(infoLbl("ppt","match",T("Tid i powerplay","Ylivoima-aika")),S.adv&&ppTimeTotal(ps),i=>{const v=ppSecs((ps.ppm||[])[i]);return v&&v.map(fmtMS)})}</tbody></table></div>`;
   }
-  if(sh.gk&&sh.gk.length)html+=`<div class="card"><h2>${T("Målvakter","Maalivahdit")}</h2><table class="pt"><thead><tr><th></th><th>${T("Rädd","Torj")}</th><th>${T("Insl","PM")}</th><th>%</th><th>Min</th></tr></thead><tbody>${sh.gk.map(q=>`<tr${tr(q.s)}><td>${logo(q.s==="h"?sh.h:sh.a,"s")}#${q.nr} ${esc(q.n)}${q.w?` <b class="win">${T("vinst","voitto")}</b>`:""}</td><td>${q.sv}</td><td>${q.ga}</td><td>${fmtPct(q.sv+q.ga?q.sv/(q.sv+q.ga):-1)}</td><td>${Math.round((q.sec||0)/60)}</td></tr>`).join("")}</tbody></table></div>`;
+  if(sh.gk&&sh.gk.length)html+=`<div class="card"><h2>${T("Målvakter","Maalivahdit")}</h2><table class="pt"><thead><tr><th></th><th>${T("Rädd","Torj")}</th><th>${T("Insl","PM")}</th><th>%</th><th>Min</th></tr></thead><tbody>${sh.gk.map(q=>`<tr${tr(q.s)}><td>${logo(q.s==="h"?sh.h:sh.a,"s")}#${q.nr} ${esc(q.n)}${q.w?` <b class="win">${T("vinst","voitto")}</b>`:""}</td><td>${q.sv==null?"–":q.sv}</td><td>${q.ga}</td><td>${gkPct(q)}</td><td>${gkMin(q)}</td></tr>`).join("")}</tbody></table></div>`;
+  if(sh.box)html+=`<p class="note">${T("I U11–U12 räknas en vanlig utvisning som 1 minut. Ofta byts spelaren bara ut, så därför visas inga siffror för powerplay. Lagstraff ingår inte i lagets utvisningsminuter.","U11–U12-otteluissa tavallinen jäähy on 1 minuutti. Usein pelaaja vain vaihdetaan, joten ylivoimalukuja ei näytetä. Joukkuerangaistukset eivät sisälly joukkueen jäähyminuutteihin.")}</p>`;
   if(sh.refs&&sh.refs.length)html+=`<div class="card"><h2>${T("Domare","Tuomarit")}</h2><table class="pt"><tbody>${sh.refs.map(r=>`<tr><td>${esc(r[1])}</td><td class="mu" style="text-align:right">${esc(refRole(r[0]))}</td></tr>`).join("")}</tbody></table></div>`;
   return (html||`<div class="card empty">${T("Ingen statistik i protokollet.","Pöytäkirjassa ei ole tilastoja.")}</div>`)+h2hCard(m.opp,m.id);
 }
@@ -113,7 +117,7 @@ function sheetLineup(m){
   const gtmpl="30px minmax(0,1fr) 40px 36px 46px 36px";
   const ghead=`<div class="row head"><div>Nr</div><div class="nm nmh">${T("Målvakter","Maalivahdit")}</div><div>${T("Rädd","Torj")}</div><div>${T("Insl","PM")}</div><div>%</div><div>Min</div></div>`;
   const gx=id=>{const r=st.find(x=>x.p.id===id);return r?[r.gpts?r.gg+"+"+r.gas+" p":"",r.gu?r.gu+" "+T("utv.min","jäähymin"):""].filter(Boolean).join(" · "):""};
-  const gbody=(m.gk||[]).map(q=>{const p=pById(q.pid),x=gx(q.pid);return `<div class="row"><div class="mu">${esc(p?p.nr:"")}</div><div class="nm"><span>${esc(p?p.name:"")}${x?` <small class="mu">${esc(x)}</small>`:""}</span></div><div>${q.sv}</div><div>${q.ga}</div><div class="hl">${fmtPct(q.sv+q.ga?q.sv/(q.sv+q.ga):-1)}</div><div class="mu">${Math.round((q.sec||0)/60)}</div></div>`}).join("");
+  const gbody=(m.gk||[]).map(q=>{const p=pById(q.pid),x=gx(q.pid);return `<div class="row"><div class="mu">${esc(p?p.nr:"")}</div><div class="nm"><span>${esc(p?p.name:"")}${x?` <small class="mu">${esc(x)}</small>`:""}</span></div><div>${q.sv==null?"–":q.sv}</div><div>${q.ga}</div><div class="hl">${gkPct(q)}</div><div class="mu">${gkMin(q)}</div></div>`}).join("");
   return `<div class="table solo" style="--cols:${tmpl}">${head}${body||`<div class="empty">${T("Ingen uppställning i protokollet.","Pöytäkirjassa ei ole kokoonpanoa.")}</div>`}</div>`
     +(gbody?`<div class="table solo" style="--cols:${gtmpl};margin-top:12px">${ghead}${gbody}</div>`:"");
 }
@@ -129,8 +133,8 @@ function viewMatch(m){
   const open=S.confirm==="d:"+m.id||S.confirm==="m:"+m.id;
   const footer=`<details class="more"${open?" open":""}><summary>${T("Hantera matchen","Ottelun hallinta")}</summary><div class="acts2">${lk?`<p class="note" style="margin:0">${T("Koppla loss: matchen kan ändras fritt men uppdateras inte längre från tulospalvelu.","Irrota: ottelua voi muokata vapaasti, mutta se ei enää päivity tulospalvelusta.")}</p>`:""}${foot}${del}</div></details>`;
   if(full){
-    const tab=["ev","st","lu"].includes(S.mtab)?S.mtab:"ev";
-    const tabs=`<div class="seg mtabs" style="grid-template-columns:repeat(3,1fr)">${[["ev",T("Händelser","Tapahtumat")],["st",T("Statistik","Tilastot")],["lu",T("Laget","Joukkue")]].map(([k,t])=>`<button data-a="mtab" data-v="${k}" aria-pressed="${tab===k}">${t}</button>`).join("")}</div>`;
+    const noEv=m.sheet.box&&!m.sheet.ev.length,tab=["ev","st","lu"].includes(S.mtab)&&!(noEv&&S.mtab==="ev")?S.mtab:noEv?"lu":"ev";
+    const tabs=`<div class="seg mtabs" style="grid-template-columns:repeat(${noEv?2:3},1fr)">${[["ev",T("Händelser","Tapahtumat")],["st",T("Statistik","Tilastot")],["lu",T("Laget","Joukkue")]].filter(([k])=>k!=="ev"||!noEv).map(([k,t])=>`<button data-a="mtab" data-v="${k}" aria-pressed="${tab===k}">${t}</button>`).join("")}</div>`;
     ltvCheck(m);
     if(S.shot)return matchHeader(m,"")+(tab==="ev"?sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m));
     const body=tab==="ev"?evFilters(m)+sheetTimeline(m):tab==="st"?sheetStats(m):sheetLineup(m);
@@ -138,7 +142,7 @@ function viewMatch(m){
     const tvNote=clips?`<p class="note">${T("▶ öppnar videon på Leijonat TV strax före händelsen. Kräver inloggning och prenumeration.","▶ avaa videon Leijonat TV:ssä hetkeä ennen tapahtumaa. Vaatii kirjautumisen ja tilauksen.")}</p>`:"";
     const tvLink=tv?`<a href="${esc(ltvUrl(m))}"${ltvTarget(ltvUrl(m))}>${T("Se på Leijonat TV ↗","Katso Leijonat TV:ssä ↗")}</a>`:"";
     const pmHint=s.pm&&tab==="ev"&&!s.goals.concat(s.ga).some(x=>x.mid===m.id&&x.ice.length)?`<p class="note info1">${T("Tryck på På isen vid ett mål för att fylla i +/-.","Täytä +/- painamalla maalin kohdalla Jäällä.")}</p>`:"";
-    return back+matchHeader(m,[tvLink,tpl].filter(Boolean).join(""))+tabs+(S.ev?editor(m):"")+pmHint+body+tvNote+footer;
+    return back+matchHeader(m,[tvLink,tpl].filter(Boolean).join(""))+tabs+(S.ev?editor(m):"")+pmHint+body+(noEv?`<p class="note">${T("Vi vet vem som gjort mål och assist, men inte när målen gjordes.","Maalintekijät ja syöttäjät ovat tiedossa, mutta maalien ajat eivät.")}</p>`:"")+tvNote+footer;
   }
   let gf=0,gaa=0;
   const evs=evOf(m).map(e=>{
@@ -157,13 +161,14 @@ function viewMatch(m){
   }).join("");
   const acts=`<div class="acts"><button class="goal" data-a="ev-new" data-t="g">${T("+ Mål","+ Maali")}</button><button data-a="ev-new" data-t="ga">${T("+ Insläppt","+ Päästetty")}</button><button data-a="ev-new" data-t="u">${T("+ Utvisning","+ Jäähy")}</button></div>`;
   const info=lk?T("Protokollet visas efter nästa hämtning.","Pöytäkirja näkyy seuraavan haun jälkeen.")
-    :m.nostats?T("Förbundet publicerar resultatet men inget protokoll för serien. Spelare, mål och utvisningar fyller ni i själva.","Liitto julkaisee tuloksen, mutta ei pöytäkirjaa. Pelaajat, maalit ja jäähyt täytätte itse.")
+    :m.nostats?(boxOwn(s,m)?T("Spelare och mål i den här matchen har ni fyllt i själva.","Olette täyttäneet tämän ottelun pelaajat ja maalit itse."):T("Spelarnas statistik saknas eller stämmer inte med slutresultatet, så den används inte. Spelare, mål och utvisningar kan ni fylla i själva.","Pelaajatilastot puuttuvat tai eivät täsmää lopputuloksen kanssa, joten niitä ei käytetä. Pelaajat, maalit ja jäähyt voitte täyttää itse."))
     :m.nores?T("Förbundet publicerar inga resultat eller protokoll för serien. Resultat, spelare och mål fyller ni i själva.","Liitto ei julkaise sarjan tuloksia eikä pöytäkirjoja. Tuloksen, pelaajat ja maalit täytätte itse.")
     :m.xgid?T("Bortkopplad från tulospalvelu och uppdateras inte längre.","Irrotettu tulospalvelusta, ei enää päivity."):"";
   return back+matchHeader(m,tpl)+`<div class="card">
     <p style="margin:0"><b>${m.players.length} ${T("spelare","pelaajaa")}</b>${m.players.length?`<span class="mu">: ${esc(nrs(m.players))}</span>`:""}</p>
     ${info?`<p class="note">${info}</p>`:""}
-    ${lk?"":`<button class="btn small" data-a="mf-edit" style="margin-top:10px">${Array.isArray(m.ores)?T("Ändra spelare","Muokkaa pelaajia"):T("Ändra resultat och spelare","Muokkaa tulosta ja pelaajia")}</button>`}</div>
+    ${lk?"":`<button class="btn small" data-a="mf-edit" style="margin-top:10px">${Array.isArray(m.ores)?T("Ändra spelare","Muokkaa pelaajia"):T("Ändra resultat och spelare","Muokkaa tulosta ja pelaajia")}</button>`}
+    ${m.nostats&&boxOwn(s,m)?`<button class="btn small" data-a="m-box" style="margin-top:10px">${S.confirm==="b:"+m.id?T("Säker? Det ni fyllt i ersätts","Varma? Täyttämänne tiedot korvataan"):T("Hämta statistiken från tulospalvelu","Hae tilastot tulospalvelusta")}</button>`:""}</div>
   ${lk?(S.ev?editor(m):""):(S.ev?editor(m):acts)}
   ${evs?`<h3 class="sec">${T("Händelser","Tapahtumat")}</h3>${evs}`:`<div class="card empty">${T("Inga mål eller utvisningar inlagda.","Ei kirjattuja maaleja tai jäähyjä.")}</div>`}${footer}`;
 }

@@ -1,6 +1,7 @@
 /* ---------- CSV ----------
    Kolumnen tp_id betyder: GameID på match-rader, person-ID på spelare-rader och händelse-ID
-   (t.ex. Goal_9) på mal/slappt-rader. matchtyp: serie, serie0 (serie utan resultat i tulospalvelu), tr, cup. */
+   (t.ex. Goal_9) på mal/slappt-rader. matchtyp: serie, serie0 (serie utan resultat i tulospalvelu),
+   serie1 (bara slutresultat), serie2 (U11–U12, spelarnas siffror på summa-rader), tr, cup. */
 const CSV_HEAD=["typ","lag","serie","sasong","match","datum","motstandare","nr","namn","pos","assist1_nr","assist2_nr","minuter","spelare_nr","tp_id","matchtyp","resultat","dold"];
 const TP_KEYS=[["tp_season","season"],["tp_serieid","ssid"],["tp_lagid","tid"],["tp_serie","serieId"]];
 const q=v=>{v=v==null?"":String(v);return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
@@ -16,8 +17,10 @@ function toCSV(){
     s.players.slice().sort(nrCmp).forEach(p=>R({typ:"spelare",nr:p.nr,namn:p.name,pos:p.pos||"UP",id:p.tpid,dold:p.hide}));
     const ms=s.matches.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||(a.ts||0)-(b.ts||0));
     const key=new Map(ms.map((m,i)=>[m.id,"m"+(i+1)]));
-    ms.forEach(m=>R({typ:"match",m:key.get(m.id),d:m.date,o:m.opp,l:list(m.players),id:m.gid,mt:mtype(m)==="serie"&&m.nores?"serie0":m.nostats?"serie1":mtype(m),res:Array.isArray(m.ores)?m.ores.join("-"):Array.isArray(m.res)?m.res.join("-"):""}));
-    ms.forEach(m=>(m.gk||[]).forEach(q=>R({typ:"malvakt",m:key.get(m.id),d:m.date,o:m.opp,nr:nrOf(q.pid),res:(q.sv||0)+"-"+(q.ga||0),min:Math.round((q.sec||0)/6)/10,pos:q.w?"V":""})));
+    ms.forEach(m=>R({typ:"match",m:key.get(m.id),d:m.date,o:m.opp,l:list(m.players),id:m.gid,mt:mtype(m)==="serie"&&m.nores?"serie0":m.nostats?"serie1":m.box?"serie2":mtype(m),res:Array.isArray(m.ores)?m.ores.join("-"):Array.isArray(m.res)?m.res.join("-"):""}));
+    ms.forEach(m=>(m.gk||[]).forEach(q=>R({typ:"malvakt",m:key.get(m.id),d:m.date,o:m.opp,nr:nrOf(q.pid),res:(q.sv==null?"x":q.sv)+"-"+(q.ga||0),min:q.sec==null?"":Math.round(q.sec/6)/10,pos:q.w?"V":""})));
+    /* U11–U12: spelarens siffror i matchen (mål-assist, utvisningsminuter) */
+    ms.forEach(m=>(m.box||[]).forEach(b=>R({typ:"summa",m:key.get(m.id),d:m.date,o:m.opp,nr:nrOf(b.pid),res:b.g+"-"+b.a,min:b.u})));
     /* Målvakt i matchen utan protokollsiffror (vald i en egen match, eller reserv): tomt resultat */
     ms.forEach(m=>uniq(m.gkd||[]).filter(id=>!(m.gk||[]).some(q=>q.pid===id)).forEach(id=>R({typ:"malvakt",m:key.get(m.id),d:m.date,o:m.opp,nr:nrOf(id)})));
     const mm=id=>s.matches.find(m=>m.id===id)||{};
@@ -87,14 +90,14 @@ function parseImport(text){
     const s=seasonOf(r),k=g(r,"match");
     if(!k){W(line,"match utan nyckel hoppades över","ottelu ilman tunnistetta ohitettiin");return}
     const mt=g(r,"matchtyp");
-    const m={id:uid(),date:normDate(g(r,"datum")),opp:g(r,"motstandare"),players:ids(s,g(r,"spelare_nr"),line),ts:++n,type:mt==="serie0"||mt==="serie1"?"serie":(["serie","tr","cup"].includes(mt)?mt:"tr")};
+    const m={id:uid(),date:normDate(g(r,"datum")),opp:g(r,"motstandare"),players:ids(s,g(r,"spelare_nr"),line),ts:++n,type:mt==="serie0"||mt==="serie1"||mt==="serie2"?"serie":(["serie","tr","cup"].includes(mt)?mt:"tr")};
     const gid=parseInt(g(r,"tp_id"),10);if(gid>0){m.gid=gid;m.type="serie";if(mt==="serie0")m.nores=true}
-    const rm=g(r,"resultat").match(/^(\d+)\s*[-–]\s*(\d+)$/);if(rm){if(mt==="serie1"&&m.gid){m.nostats=true;m.ores=[Number(rm[1]),Number(rm[2])]}else m.res=[Number(rm[1]),Number(rm[2])]}
+    const rm=g(r,"resultat").match(/^(\d+)\s*[-–]\s*(\d+)$/);if(rm){if((mt==="serie1"||mt==="serie2")&&m.gid){if(mt==="serie1")m.nostats=true;else m.box=[];m.ores=[Number(rm[1]),Number(rm[2])]}else m.res=[Number(rm[1]),Number(rm[2])]}
     s.matches.push(m);s._mk.set(k,m);
   });
   const place=(s,r,line,ev)=>{const m=s._mk.get(g(r,"match"));if(!m){W(line,"händelse utan match hoppades över","tapahtuma ilman ottelua ohitettiin");return null}ev.mid=m.id;const k=g(r,"tp_id");if(k)ev.k=k;const fl=g(r,"pos").toUpperCase();if(fl==="VL")ev.so=true;if(fl==="YV")ev.pp=true;if(fl==="AV")ev.sh=true;return ev};
   body.forEach(({r,line,t})=>{
-    const s=t==="mal"||t==="slappt"||t==="utvisning"||t==="malvakt"?seasonOf(r):null;let ev;
+    const s=t==="mal"||t==="slappt"||t==="utvisning"||t==="malvakt"||t==="summa"?seasonOf(r):null;let ev;
     if(t==="mal"){
       const sc=find(s,g(r,"nr"));
       if(!sc){W(line,"målskytt "+g(r,"nr")+" finns inte, målet hoppades över","maalintekijää "+g(r,"nr")+" ei ole, maali ohitettiin");return}
@@ -103,10 +106,14 @@ function parseImport(text){
     }else if(t==="slappt"){
       if(ev=place(s,r,line,{id:uid(),ice:ids(s,g(r,"spelare_nr"),line),ts:++n}))s.ga.push(ev);
     }else if(t==="malvakt"){
-      const m=s._mk.get(g(r,"match")),p=find(s,g(r,"nr")),rm=g(r,"resultat").match(/^(\d+)\s*[-–]\s*(\d+)$/);
+      const m=s._mk.get(g(r,"match")),p=find(s,g(r,"nr")),rm=g(r,"resultat").match(/^(\d+|x)\s*[-–]\s*(\d+)$/),mn=String(g(r,"minuter")).replace(",",".");
       if(m&&p&&!g(r,"resultat").trim()){m.gkd=uniq([...(m.gkd||[]),p.id]);return}
       if(!m||!p||!rm){W(line,"målvaktsrad utan match, nummer eller räddningar hoppades över","maalivahtirivi ilman ottelua, numeroa tai torjuntoja ohitettiin");return}
-      (m.gk=m.gk||[]).push({pid:p.id,sv:Number(rm[1]),ga:Number(rm[2]),w:g(r,"pos").toUpperCase()==="V"?1:0,sec:Math.round((Number(String(g(r,"minuter")).replace(",","."))||0)*60)});
+      (m.gk=m.gk||[]).push({pid:p.id,sv:rm[1]==="x"?null:Number(rm[1]),ga:Number(rm[2]),w:g(r,"pos").toUpperCase()==="V"?1:0,sec:mn===""?null:Math.round((Number(mn)||0)*60)});
+    }else if(t==="summa"){
+      const m=s._mk.get(g(r,"match")),p=find(s,g(r,"nr")),rm=g(r,"resultat").match(/^(\d+)\s*[-–]\s*(\d+)$/);
+      if(!m||!p||!rm){W(line,"spelarsumma utan match eller nummer hoppades över","pelaajan summa ilman ottelua tai numeroa ohitettiin");return}
+      (m.box=m.box||[]).push({pid:p.id,g:Number(rm[1]),a:Number(rm[2]),u:Number(g(r,"minuter"))||0});
     }else if(t==="utvisning"){
       const p=find(s,g(r,"nr")),min=Number(String(g(r,"minuter")).replace(",","."));
       if(!p||!(min>0)){W(line,"utvisning utan giltigt nummer eller minuter hoppades över","jäähy ilman kelvollista numeroa tai minuutteja ohitettiin");return}

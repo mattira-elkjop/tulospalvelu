@@ -79,7 +79,30 @@ export function gameLines(g, rep, sum) {
   return out;
 }
 
-/* Spelade matcher med protokoll i en lista från helpers/getgames */
-export const protoGames = list => (Array.isArray(list) ? list : [list]).flatMap(x => (x && x.Games) || [])
-  .filter(g => g.GameStatus === 2 && !g.DeniedResults && !g.DeniedStats);
+// U11–U12: förbundet döljer protokollen (DeniedStats), men laguppställningen har mål, assist,
+// utvisningsminuter, insläppta och räddningar per spelare. Samma regler som appens boxSide
+// (src/filapp/js/085-u11u12.js): ett lags siffror används bara om spelarnas mål tillsammans är exakt
+// lagets officiella mål, och målvaktens siffror bara om insläppta stämmer och räddningar finns.
+// Ger {lines, ok}: ok = båda lagen stämde.
+export function boxLines(g, sum) {
+  const out = [];
+  let ok = true;
+  for (const [tid, abbr, r, gf, ga] of [
+    [g.HomeTeam, g.HomeTeamAbbrv, sum && sum.HomeTeamGameRoster, N(g.HomeGoals), N(g.AwayGoals)],
+    [g.AwayTeam, g.AwayTeamAbbrv, sum && sum.AwayTeamGameRoster, N(g.AwayGoals), N(g.HomeGoals)]]) {
+    const L = ((r && r.Players) || []).filter(p => N(p.PersonID) > 0);
+    if (!L.length || L.reduce((t, p) => t + N(p.Goals), 0) !== gf) { ok = false; continue; }
+    const mv = L.filter(p => p.RoleAbbrv === "MV"), inNet = mv.length === 1 ? mv : mv.filter(p => N(p.GA) || N(p.Saves));
+    const known = inNet.reduce((t, p) => t + N(p.GA), 0) === ga && inNet.some(p => N(p.Saves));
+    L.forEach(p => {
+      const k = known && inNet.includes(p);
+      out.push([N(p.PersonID), tid, String(abbr || ""), p.RoleAbbrv === "MV" ? 1 : 0, N(p.Goals), N(p.Assists), N(p.PenMin), k ? 1 : 0, k ? N(p.GA) : 0, k ? N(p.Saves) : 0]);
+    });
+  }
+  return { lines: out, ok };
+}
+
+/* Spelade matcher i en lista från helpers/getgames. hidden = ta också med matcher där protokollet är dolt (U11–U12) */
+export const protoGames = (list, hidden) => (Array.isArray(list) ? list : [list]).flatMap(x => (x && x.Games) || [])
+  .filter(g => g.GameStatus === 2 && !g.DeniedResults && (hidden || !g.DeniedStats));
 export const gameFp = g => [g.GameStatus, g.HomeGoals, g.AwayGoals, g.FinishedType].join("-");

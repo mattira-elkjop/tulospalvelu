@@ -51,11 +51,14 @@ function computeStats(ms,sit){
   const isGk=(mid,id)=>gkIn.get(mid).has(id);
   const inc=(id,f,v)=>{const o=m.get(id);if(o)o[f]+=v};
   ms.forEach(x=>uniq(x.players).forEach(id=>{inc(id,"tgp",1);inc(id,isGk(x.id,id)?"gdr":"gp",1)}));
-  ms.forEach(x=>(x.gk||[]).forEach(q=>{inc(q.pid,"ggp",1);inc(q.pid,"sv",q.sv||0);inc(q.pid,"gga",q.ga||0);inc(q.pid,"gsh",(q.sv||0)+(q.ga||0));inc(q.pid,"gw",q.w||0);inc(q.pid,"gsec",q.sec||0)}));
+  ms.forEach(x=>(x.gk||[]).forEach(q=>{inc(q.pid,"ggp",1);inc(q.pid,"sv",q.sv||0);inc(q.pid,"gga",q.ga||0);inc(q.pid,"gsh",q.sv==null?0:q.sv+(q.ga||0));inc(q.pid,"gw",q.w||0);inc(q.pid,"gsec",q.sec||0)}));
   ms.forEach(x=>(gkManual(x)||[]).forEach(q=>{inc(q.pid,"ggp",1);inc(q.pid,"gga",q.ga||0);inc(q.pid,"gw",q.w||0)}));
+  /* U11–U12: spelarnas siffror per match (m.box) gäller, målen i tidslinjen räknas inte en gång till */
+  const boxed=new Set(ms.filter(x=>x.box).map(x=>x.id));
+  if(!sit)ms.forEach(x=>(x.box||[]).forEach(b=>{const k=isGk(x.id,b.pid);inc(b.pid,k?"gg":"g",b.g);inc(b.pid,k?"gas":"a",b.a);inc(b.pid,k?"gu":"u",b.u)}));
   s.goals.filter(x=>ids.has(x.mid)&&!x.so&&(!sit||x[sit])).forEach(x=>{
-    if(x.scorer)inc(x.scorer,isGk(x.mid,x.scorer)?"gg":"g",1);
-    [x.a1,x.a2].forEach(a=>a&&inc(a,isGk(x.mid,a)?"gas":"a",1));
+    if(!boxed.has(x.mid)&&x.scorer)inc(x.scorer,isGk(x.mid,x.scorer)?"gg":"g",1);
+    if(!boxed.has(x.mid))[x.a1,x.a2].forEach(a=>a&&inc(a,isGk(x.mid,a)?"gas":"a",1));
     if(s.pm&&!sit&&!x.pp)uniq(x.ice).forEach(id=>{if(!isGk(x.mid,id))inc(id,"pm",1)});
   });
   if(s.pm&&!sit)s.ga.filter(x=>ids.has(x.mid)&&!x.so&&!x.pp).forEach(x=>uniq(x.ice).forEach(id=>{if(!isGk(x.mid,id))inc(id,"pm",-1)}));
