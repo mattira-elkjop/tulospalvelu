@@ -1,11 +1,14 @@
 name: Karriärregister
 
 # Fyller karriärregistret (D1-databasen bakom Workern) med spelarstatistik för alla juniorserier.
-# Körs varje natt och kan startas för hand under Actions. Gör ingenting förrän hemligheten
+# Körs varje natt (flera starttider: GitHub försenar schemalagda jobb med flera timmar och hoppar ibland över
+# dem. Jobbet gör pågående säsong en gång per natt, senare starter fortsätter bara med äldre säsonger) och kan startas för hand under Actions. Gör ingenting förrän hemligheten
 # INGEST_KEY finns (Settings → Secrets and variables → Actions). Loggen visar bara antal.
 on:
   schedule:
-    - cron: "30 0 * * *"
+    - cron: "17 21 * * *"
+    - cron: "43 23 * * *"
+    - cron: "17 2 * * *"
   workflow_dispatch:
 
 concurrency: register

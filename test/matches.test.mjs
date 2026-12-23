@@ -1,0 +1,235 @@
+// Matchregistret: hela matcher utan namn (proxy/worker.js), det nattliga jobbet (scripts/matches.mjs) och
+// spärrlistan. D1 ersätts av Nodes SQLite. All data är påhittad.
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker, { packGame, unpackGame, metaOf, matchFp, zip, unzip, MATCH_V } from "../proxy/worker.js";
+import { localD1 } from "../scripts/d1-local.mjs";
+import { gameLines, boxLines } from "../scripts/protocol.mjs";
+import { crawlMatches, totals, compareTotals, eraseHidden } from "../scripts/matches.mjs";
+
+const KEY = "hemlig", SEASON = 2027, DAY = 864e5;
+const fiDate = ms => { const d = new Date(ms).toISOString().slice(0, 10).split("-"); return `${d[2]}.${d[1]}.${d[0]}`; };
+export const P = (id, nr, role = "KP", o = {}) => ({ PersonID: id, JerseyNr: nr, RoleAbbrv: role, FirstName: "Testi", LastName: "HEMLIGNAMN" + id, DateOfBirth: "2013-05-05", Img: "bild" + id, Goals: 0, Assists: 0, PenMin: 0, GA: "", Saves: "", ...o });
+/* Tulospalvelus svar för en match, med namn överallt där de finns på riktigt */
+function upstream(id, o = {}) {
+  const date = o.date || "10.10.2026", hg = o.hg ?? 2, ag = o.ag ?? 1, nm = "HEMLIGNAMN Testi";
+  const logs = [
+    { Type: "GK_start", TeamId: 1, Period: 1, GameTime: 0, GoalkeeperJersey: 30, GoalkeeperName: nm, PreviousGoalkeeperJersey: 0, PreviousGoalkeeperName: " ", PlayerLinkID: "549049624021955236061764" },
+    { Type: "GK_start", TeamId: 2, Period: 1, GameTime: 0, GoalkeeperJersey: 1, GoalkeeperName: nm },
+    { Type: "Goal", TeamId: 2, Period: 1, GameTime: 50, Key: "Goal_0", ScorerJersey: 9, ScorerName: nm, HomeTeamGoals: 0, AwayTeamGoals: 0, GoalType: "RL0", GoalSpecialTypeEN: "Penalty shot - no goal" },
+    { Type: "Goal", TeamId: 1, Period: 1, GameTime: 100, Key: "Goal_1", ScorerJersey: 7, ScorerName: nm, FirstAssistJersey: 8, FirstAssistName: nm, SecondAssistJersey: 0, HomeTeamGoals: 1, AwayTeamGoals: 0, GoalType: "YV", Plus: "7 8", Minus: "9" },
+    { Type: "Penalty", TeamId: 1, Period: 2, GameTime: 1000, Key: "Penalty_2", Jersey: 7, Name: nm, PenaltyMinutesNumber: 2, PenaltyReasonsFI: "Koukkaaminen", PenaltyReasonsEN: "Hooking", SuffererNames: nm },
+    { Type: "Timeout", TeamId: 1, Period: 2, GameTime: 1200 },
+    { Type: "Goal", TeamId: 2, Period: 2, GameTime: 1300, Key: "Goal_3", ScorerJersey: 9, HomeTeamGoals: 1, AwayTeamGoals: 1, GoalType: "" },
+    { Type: "GK_out", TeamId: 2, Period: 3, GameTime: 2600, GoalkeeperJersey: 1 },
+    { Type: "Goal", TeamId: 1, Period: 3, GameTime: 2650, Key: "Goal_4", ScorerJersey: 8, HomeTeamGoals: 2, AwayTeamGoals: 1, GoalType: "TM" },
+    { Type: "Goal", TeamId: 1, Period: 3, GameTime: 2690, Key: "Goal_5", ScorerJersey: 8, GoalType: "" },
+  ];
+  const rep = { GamesUpdate: [{ Id: id, SubSerieID: o.ssid || 77, SubSerieName: "Testserie", LevelName: "U13 Valkoinen", StartDate: date, StartTime: "12:30:00", GameTime: 2700, Arena: "Testhallen", Spectators: 20,
+    HomeTeam: { Name: "Hem", Goals: hg, Id: 1 }, AwayTeam: { Name: "Borta", Goals: ag, Id: 2 }, GameStatus: o.status ?? 2, FinishedType: 1 }],
+    GameLogsUpdate: logs, Referees: [{ RefereeRole: "Päätuomari", RefereeName: nm }],
+    PeriodSummary: { PlayedPeriods: 3, PeriodGoals: [{ Goals: "1-0" }, { Goals: "0-1" }, { Goals: "1-0" }, { Goals: "2-1" }], PeriodSaves: [{ Saves: "5-6" }], PeriodPenMins: [{ PenMins: "2-0" }], PeriodPPGoals: [{ PPGoals: "1-0" }], PeriodPPMins: [{ PPMins: "00:00-02:00" }] },
+    GoalkeeperSummary: [{ TeamName: "Hem", TeamGoalkeepers: [{ GkName: nm, GkJersey: 30, GkSaves: [{ Period: 1, Saves: 5 }, { Period: 0, Saves: 12 }] }] }, { TeamName: "Borta", TeamGoalkeepers: [{ GkName: nm, GkJersey: 1, GkSaves: [{ Period: 0, Saves: 20 }] }] }] };
+  const sum = { HomeTeamGameRoster: { Players: [P(101, 30, "MV"), P(107, 7, "OL"), P(108, 8)] }, AwayTeamGameRoster: { Players: [P(201, 1, "MV"), P(209, 9, "VP")] } };
+  return { rep, sum };
+}
+const sched = (id, o = {}) => ({ GameID: id, SubSerieID: o.ssid || 77, SubSerieName: "Testserie", LevelName: "U13 Valkoinen", GameDate: o.date || "10.10.2026", GameTime: "12:30:00", HomeTeam: 1, AwayTeam: 2, HomeTeamAbbrv: "Hem", AwayTeamAbbrv: "Borta",
+  HomeGoals: o.hg ?? 2, AwayGoals: o.ag ?? 1, GameStatus: o.status ?? 2, FinishedType: 1, GameEffTime: 2700, RinkName: "Testhallen", Spectator: 20, DeniedStats: o.ds || 0, DeniedResults: 0 });
+
+/* Worker + fejkad tulospalvelu. games: Map gid → {rep, sum}, fail: gid → statuskod */
+function setup() {
+  const env = { DB: localD1(), INGEST_KEY: KEY }, games = new Map(), fail = new Map(), calls = [];
+  globalThis.fetch = async url => {
+    const u = new URL(url), id = Number(u.searchParams.get("gameid")); calls.push(u.pathname.slice(1) + ":" + id);
+    if (fail.has(id)) return new Response("nej", { status: fail.get(id) });
+    const x = games.get(id), none = { GamesUpdate: null, GameLogsUpdate: null };
+    return new Response(JSON.stringify(/getgamereportdata/.test(url) ? (x && x.rep) || none : (x && x.sum) || { HomeTeamGameRoster: { Players: [] }, AwayTeamGameRoster: { Players: [] } }));
+  };
+  const call = (path, init) => worker.fetch(new Request("https://proxy.test/" + path, init), env, { waitUntil: p => p });
+  const fill = (body, key = KEY) => call("match-fill", { method: "POST", headers: { "x-ingest-key": key }, body: JSON.stringify(body) });
+  return { env, games, fail, calls, call, fill, get: async p => (await call(p)).json() };
+}
+const open = async x => JSON.parse(await unzip(x.z));
+const dump = env => JSON.stringify(["matches", "match_series"].map(t => env.DB.raw.prepare("SELECT * FROM " + t).all()));
+
+test("matchen packas utan namn, och de uppackade siffrorna är desamma som i protokollet", async () => {
+  const { rep, sum } = upstream(1), g = sched(1), p = packGame({ ...g, ...metaOf(rep) }, rep, sum), t = JSON.stringify(p);
+  assert.ok(!/HEMLIG|Testi|2013-05|bild|549049/i.test(t), "inga namn, födelsedatum, bilder eller LinkID");
+  const u = unpackGame(JSON.parse(t));
+  assert.deepEqual(gameLines(u.g, u.rep, u.sum), gameLines(g, rep, sum));
+  assert.equal(matchFp(u.g), "2-2-1-1");
+  assert.equal(u.g.GameDate, "2026-10-10");
+  const L = u.rep.GameLogsUpdate;
+  assert.deepEqual([L[2].HomeTeamGoals, L[2].AwayTeamGoals], [0, 0], "ställningen 0–0 är inte detsamma som att den saknas");
+  assert.deepEqual([L.at(-1).HomeTeamGoals, L.at(-1).AwayTeamGoals], [null, null], "saknad ställning");
+  assert.deepEqual([L[3].Plus, L[3].Minus, L[3].GoalType, L[3].Key, L[2].GoalSpecialTypeEN], ["7 8", "9", "YV", "Goal_1", "Penalty shot - no goal"]);
+  assert.equal(await unzip(await zip(t + "åäö")), t + "åäö");
+});
+
+test("GET match: hämtas och sparas när den saknas, sedan svarar registret utan anrop", async () => {
+  const s = setup(); s.games.set(5, upstream(5));
+  const r = await s.get("match?season=2027&gid=5&fp=2-2-1-1");
+  assert.equal(s.calls.length, 2);
+  assert.equal(r.game.fp, "2-2-1-1");
+  const p = await open(r.game);
+  assert.deepEqual([p.m.h, p.m.a, p.m.ss], [[1, "Hem"], [2, "Borta"], 77]);
+  assert.ok(!/HEMLIG|Testi/i.test(JSON.stringify(p) + dump(s.env)));
+  await s.get("match?season=2027&gid=5&fp=2-2-1-1");
+  assert.equal(s.calls.length, 2, "andra gången ur registret");
+  const t = await s.get("matches?season=2027&tid=2");
+  assert.deepEqual(t.games.map(x => x.gid), [5]);
+  assert.equal((await s.get("matches?season=2027&tid=3")).games.length, 0);
+  assert.equal((await s.get("matches?season=2027&tid=1&ssid=78")).games.length, 0);
+  assert.equal((await s.get("matches?season=2027&ssid=77")).games.length, 1);
+  assert.equal((await s.call("matches?season=2027")).status, 400);
+});
+
+test("GET match: ändrat resultat och färska matcher hämtas om, men inte hur ofta som helst", async () => {
+  const s = setup(), age = ms => s.env.DB.raw.prepare("UPDATE matches SET at = at - ?").run(ms);
+  s.games.set(5, upstream(5));
+  await s.get("match?season=2027&gid=5&fp=2-2-1-1");
+  s.games.set(5, upstream(5, { hg: 3 }));
+  await s.get("match?season=2027&gid=5&fp=2-3-1-1");
+  assert.equal(s.calls.length, 2, "nyss hämtad: väntar tio minuter");
+  age(11 * 6e4);
+  assert.equal((await s.get("match?season=2027&gid=5&fp=2-3-1-1")).game.fp, "2-3-1-1");
+  assert.equal(s.calls.length, 4);
+  // spelad i dag: kontrolleras igen efter en timme även om resultatet är detsamma
+  s.games.set(6, upstream(6, { date: fiDate(Date.now()) }));
+  await s.get("match?season=2027&gid=6&fp=2-2-1-1");
+  const n = s.calls.length; age(30 * 6e4);
+  await s.get("match?season=2027&gid=6&fp=2-2-1-1"); assert.equal(s.calls.length, n);
+  age(40 * 6e4);
+  await s.get("match?season=2027&gid=6&fp=2-2-1-1"); assert.equal(s.calls.length, n + 2);
+});
+
+test("GET match: opålitliga svar sparas inte och en sparad match försvinner inte när tulospalvelu svarar fel", async () => {
+  const s = setup();
+  s.games.set(5, upstream(5, { status: 1 }));
+  assert.equal((await s.call("match?season=2027&gid=5")).status, 404, "pågående match");
+  assert.equal((await s.call("match?season=2027&gid=99")).status, 404, "dolt eller okänt protokoll");
+  s.fail.set(7, 429);
+  assert.equal((await s.call("match?season=2027&gid=7")).status, 429, "appen ska kunna se att det är för många anrop");
+  assert.equal((await s.get("matches?season=2027&ssid=77")).games.length, 0);
+  s.games.set(8, upstream(8)); await s.get("match?season=2027&gid=8");
+  s.env.DB.raw.prepare("UPDATE matches SET at = 0").run(); s.fail.set(8, 500);
+  assert.equal((await s.get("match?season=2027&gid=8&fp=2-9-9-1")).game.fp, "2-2-1-1", "den sparade matchen gäller");
+  assert.equal((await worker.fetch(new Request("https://x/match?season=2027&gid=8"), {}, {})).status, 404, "utan databas");
+});
+
+test("match-fill kräver nyckeln, och U11–U12 (dolt protokoll) sparas ur laguppställningen", async () => {
+  const s = setup(), g = sched(9, { ds: 1 });
+  s.games.set(9, { rep: null, sum: { HomeTeamGameRoster: { Players: [P(101, 30, "MV", { GA: 1, Saves: 9 }), P(107, 7, "KP", { Goals: 2, PenMin: 1 })] }, AwayTeamGameRoster: { Players: [P(209, 9, "KP", { Goals: 1 })] } } });
+  assert.equal((await s.fill({ season: SEASON, game: g }, "fel")).status, 403);
+  assert.equal((await s.call("match?season=2027&gid=9")).status, 404, "det öppna anropet sparar inte dolda matcher");
+  const r = await (await s.fill({ season: SEASON, game: g })).json();
+  assert.equal(r.ok, true);
+  assert.ok(!s.calls.includes("gamereport/getgamereportdata:9") || s.calls.filter(c => c === "gamereport/getgamereportdata:9").length === 1, "jobbet frågar inte efter dolda protokoll");
+  const u = unpackGame(await open((await s.get("matches?season=2027&ssid=77")).games[0]));
+  assert.equal(u.rep, null);
+  assert.deepEqual(boxLines(u.g, u.sum), boxLines(g, s.games.get(9).sum));
+  // samma innehåll igen: bara tidsstämpeln skrivs
+  assert.equal((await (await s.fill({ season: SEASON, game: g })).json()).same, 1);
+});
+
+const ctx = (s, list, o = {}) => ({ season: SEASON, now: SEASON, subs: [{ id: 77, name: "Testserie", level: "U13" }], get: async () => [{ Games: list }], official: o.official,
+  fill: async b => { const r = await s.fill(b); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r.json(); },
+  state: q => s.get("match-state?" + new URLSearchParams(q)), matches: q => s.get("matches?" + new URLSearchParams(q)), timeUp: o.timeUp || (() => false), full: () => false, log: o.log || (() => {}), ...o.x });
+
+test("nattligt jobb: bara nya, ändrade och färska matcher hämtas, och serien kontrolleras mot förbundets summor", async () => {
+  const s = setup(), logs = [], today = fiDate(Date.now());
+  s.games.set(1, upstream(1)); s.games.set(2, upstream(2, { date: today })); s.games.set(3, upstream(3));
+  const list = [sched(1), sched(2, { date: today }), sched(3, { status: 0 }), sched(4, { ssid: 78 })];
+  // Förbundets lista: [pid, tid, lag, matcher, mål, assist, utv.min]. Spelaren 209 har ett mål för mycket där.
+  const official = new Map([[77, [[107, 1, "Hem", 2, 2, 0, 4], [108, 1, "Hem", 2, 4, 2, 0], [209, 2, "Borta", 2, 3, 0, 0], [999, 1, "Hem", 0, 0, 0, 0]]]]);
+  let st = await crawlMatches(ctx(s, list, { official, log: m => logs.push(m) }));
+  assert.equal(st.games, 2, "varken kommande matcher eller andra seriers matcher");
+  assert.deepEqual([st.ok, st.chk, st.diff.g], [2, 3, 1]);
+  assert.match(logs[0], /2 av 3 spelare stämmer exakt \(avvikelser: matcher 0, mål 1/);
+  assert.ok(!/HEMLIG|Hem\b/.test(logs[0]));
+  let n = s.calls.length;
+  st = await crawlMatches(ctx(s, list, { official }));
+  assert.deepEqual([st.games, st.same, s.calls.length - n], [0, 1, 0], "andra gången: inga anrop");
+  // Nästa natt: protokollet från i dag har rättats utan att resultatet ändrats
+  s.env.DB.raw.prepare("UPDATE matches SET at = at - ?").run(20 * 36e5);
+  s.games.get(2).rep.GameLogsUpdate[3].FirstAssistJersey = 0; n = s.calls.length;
+  st = await crawlMatches(ctx(s, list, { official }));
+  assert.deepEqual([st.games, st.again, s.calls.length - n], [0, 1, 2], "bara den färska matchen kontrolleras");
+  // Ändrat resultat i en gammal match
+  s.games.set(1, upstream(1, { hg: 5 }));
+  st = await crawlMatches(ctx(s, [sched(1, { hg: 5 }), list[1]], { official }));
+  assert.equal(st.games, 1);
+});
+
+test("nattligt jobb: avbryts tiden eller svarar tulospalvelu fel blir serien inte klar, och fortsätter nästa gång", async () => {
+  const s = setup(); [1, 2].forEach(i => s.games.set(i, upstream(i)));
+  s.fail.set(2, 500);
+  let st = await crawlMatches(ctx(s, [sched(1), sched(2)]));
+  assert.deepEqual([st.games, st.fail, st.part, st.series], [1, 1, 1, 0]);
+  assert.deepEqual((await s.get("match-state?season=2027")).series, []);
+  s.fail.clear();
+  st = await crawlMatches(ctx(s, [sched(1), sched(2)]));
+  assert.deepEqual([st.games, st.series], [1, 1], "bara den som saknades");
+  // tidigare säsong som är klar: inte ens spelschemat hämtas
+  let asked = 0;
+  st = await crawlMatches(ctx(s, [], { x: { now: SEASON + 1, get: async () => { asked++; return []; } } }));
+  assert.deepEqual([st.same, asked], [1, 0]);
+});
+
+test("spärrlistan: spelaren tas bort ur registret och kommer inte tillbaka", async () => {
+  const s = setup(), post = b => s.call("ingest", { method: "POST", headers: { "x-ingest-key": KEY }, body: JSON.stringify(b) });
+  s.games.set(5, upstream(5));
+  await post({ season: SEASON, ssid: 1, name: "S", level: "U14", hash: "h", rows: [[107, 1, "Hem", 3, 1, 1, 0, 2013], [108, 1, "Hem", 3, 1, 1, 0, 2013]] });
+  await s.get("match?season=2027&gid=5");
+  assert.equal((await s.get("career?pid=107")).rows.length, 1);
+  assert.equal((await s.fill({ hide: 107 }, "fel")).status, 403);
+  s.env.DB.raw.exec("INSERT INTO hidden (pid, at) VALUES (107, 0)");
+  const logs = [], c = { ...ctx(s, []), get: (p, q) => s.get(p + "?" + new URLSearchParams(q)), log: m => logs.push(m) };
+  assert.equal(await eraseHidden(c), 1);
+  assert.ok(!/107/.test(logs.join()), "vem det gäller skrivs inte i den publika loggen");
+  assert.ok(!(await open((await s.get("matches?season=2027&tid=1")).games[0])).ro[0].some(x => x[0] === 107), "borttagen ur sparade matcher direkt");
+  assert.equal(await eraseHidden(c), 0, "bara en gång");
+  await s.fill({ season: SEASON, game: sched(5) });
+  await post({ season: SEASON, ssid: 1, name: "S", level: "U14", hash: "h2", rows: [[107, 1, "Hem", 4, 1, 1, 0, 2013], [108, 1, "Hem", 4, 1, 1, 0, 2013]] });
+  await post({ season: SEASON, ssid: 2, games: [{ gid: 5, fp: "x", lines: [[107, 1, "Hem", 0, 1, 0, 0, 0, 0, 0]] }] });
+  assert.equal((await s.get("career?pid=107")).rows.length, 0);
+  assert.equal((await s.get("career?pid=108")).rows[0].gp, 4);
+  const u = unpackGame(await open((await s.get("matches?season=2027&ssid=77")).games[0]));
+  assert.deepEqual(u.sum.HomeTeamGameRoster.Players.map(x => [x.PersonID, x.JerseyNr]), [[101, 30], [0, 7], [108, 8]], "matchens resultat stämmer fortfarande, men spelaren går inte att koppla");
+  const M = totals([u]); assert.equal(M.has("107|1"), false); assert.equal(compareTotals(M, [[108, 1, "Hem", 1, 2, 1, 0]]).ok, 1);
+});
+
+import { crawl, nightStart } from "../scripts/crawl.mjs";
+test("nattligt jobb: hela kedjan sparar matcherna, och en andra start samma natt gör inte om pågående säsong", async () => {
+  const s = setup(); s.games.set(1, upstream(1));
+  let calls = [];
+  const fetchFn = async (url, init) => {
+    const u = new URL(url), p = u.pathname.slice(1);
+    if (["ingest", "crawl-state", "norms", "pline-totals", "match-fill", "match-state", "matches", "career"].includes(p)) return s.call(p + u.search, init);
+    calls.push(p);
+    const J = b => new Response(JSON.stringify(b));
+    if (p === "helpers/getlevels") return J([{ LevelID: 1, LevelName: "U14 Valkoinen" }]);
+    if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+    if (p === "serie/helpers/getsubseries") return J([{ subSerieId: 77, subSerieName: "Testserie" }]);
+    if (p === "helpers/getplayers") return J({ Players: [{ PlayerID: 107, TeamID: 1, TeamAbbrv: "Hem", PlayerGames: 1, PlayerGoals: 1, PlayerAssists: 0, PlayerPenaltyMin: 2, Yob: "2013" }] });
+    if (p === "helpers/getgames") return J([{ Games: [sched(1)] }]);
+    return new Response("{}", { status: 404 });
+  };
+  const logs = [], opts = { fetch: fetchFn, sleep: async () => {}, gap: 0, season: SEASON, seasons: 1, full: 0, key: KEY, log: m => logs.push(m) };
+  await crawl(opts);
+  assert.ok(logs.some(m => /Matcher 2027: 1 nya .*1 av 1 spelare stämmer exakt/.test(m)), logs.join("\n"));
+  assert.equal((await s.get("matches?season=2027&ssid=77")).games.length, 1);
+  calls = []; await crawl(opts);
+  assert.equal(calls.length, 0, "redan uppdaterad i natt");
+  // Dygnets skrivgräns gäller alla körningar tillsammans
+  const wrote = (await s.get("match-state?season=2000")).series[0][2]; assert.ok(wrote > 0);
+  s.env.DB.raw.exec("DELETE FROM matches; DELETE FROM match_series WHERE season = 2027");
+  await crawl({ ...opts, maxRows: wrote });
+  assert.equal((await s.get("matches?season=2027&ssid=77")).games.length, 0, "gränsen nådd av den förra körningen");
+  await crawl(opts);
+  s.env.DB.raw.prepare("UPDATE match_series SET at = at - ?").run(DAY);
+  await crawl(opts);
+  assert.ok(calls.includes("helpers/getgames"), "nästa natt");
+  assert.equal(new Date(nightStart(Date.parse("2026-12-23T06:00:00Z"))).toISOString(), "2026-12-22T21:00:00.000Z");
+  assert.equal(new Date(nightStart(Date.parse("2026-12-23T21:30:00Z"))).toISOString(), "2026-12-23T21:00:00.000Z");
+});

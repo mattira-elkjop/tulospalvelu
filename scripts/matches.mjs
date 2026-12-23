@@ -1,0 +1,111 @@
+// Matchregistret: hela matcher utan namn (tabellen matches bakom Workern). Körs av det nattliga jobbet
+// (scripts/crawl.mjs) efter spelarstatistiken.
+//
+// Workern hämtar, rensar och sparar varje match själv (POST match-fill). Jobbet talar bara om vilken match det
+// gäller, med raden ur spelschemat, och håller takten mot tulospalvelu.
+//
+// En match hämtas när den saknas, när resultatet ändrats, när formatet är äldre (MATCH_V) eller när den
+// spelats de senaste dagarna (protokoll rättas ibland i efterhand utan att resultatet ändras).
+//
+// Kontroll: när en serie är komplett räknas varje spelares matcher, mål, assist och utvisningsminuter ur
+// registret och jämförs med förbundets egen spelarstatistik (i serier där den publiceras). Loggen och tabellen
+// match_series visar hur många spelare som stämmer. Loggen skriver bara antal, aldrig namn.
+
+import { gameLines, boxLines, gameFp } from "./protocol.mjs";
+import { unpackGame, unzip, MATCH_V } from "../proxy/worker.js";
+
+export const RECENT_DAYS = 3;
+const KEEP = ["GameID", "SubSerieID", "SubSerieName", "LevelName", "GameDate", "GameTime", "HomeTeam", "AwayTeam", "HomeTeamAbbrv", "AwayTeamAbbrv", "HomeGoals", "AwayGoals",
+  "GameStatus", "FinishedType", "GameEffTime", "RinkName", "Spectator", "SmallAreaGame", "DeniedStats", "DeniedResults", "PeriodSummary"];
+export const slim = g => Object.fromEntries(KEEP.filter(k => g[k] !== undefined).map(k => [k, g[k]]));
+const iso = d => { const m = String(d || "").match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(d || "").slice(0, 10); };
+export const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+
+/* Summor per spelare och lag ur uppackade matcher: Map "pid|tid" → [matcher, mål, assist, utv.min] */
+export function totals(games) {
+  const M = new Map();
+  for (const { g, rep, sum } of games) for (const r of rep ? gameLines(g, rep, sum) : boxLines(g, sum).lines) {
+    const k = r[0] + "|" + r[1], x = M.get(k) || [0, 0, 0, 0];
+    x[0]++; x[1] += r[4]; x[2] += r[5]; x[3] += r[6];
+    M.set(k, x);
+  }
+  return M;
+}
+/* Jämför med förbundets lista (compact-rader: [pid, tid, lag, matcher, mål, assist, utv.min, …]).
+   Ger {ok, chk, diff:{gp,g,a,u}} där chk = spelare som finns i förbundets lista med minst en match. */
+export function compareTotals(T, official) {
+  const r = { ok: 0, chk: 0, diff: { gp: 0, g: 0, a: 0, u: 0 } };
+  for (const o of official) {
+    if (!(o[3] > 0)) continue;
+    r.chk++;
+    const x = T.get(o[0] + "|" + o[1]) || [0, 0, 0, 0], d = [x[0] - o[3], x[1] - o[4], x[2] - o[5], x[3] - o[6]];
+    if (d.every(v => v === 0)) r.ok++;
+    ["gp", "g", "a", "u"].forEach((k, i) => { if (d[i]) r.diff[k]++; });
+  }
+  return r;
+}
+
+/* c = {season, now (pågående säsong), subs:[{id,name,level}], official:Map ssid → rader, get, fill, state, matches, timeUp, full, log, today} */
+export async function crawlMatches(c) {
+  const { season, now, subs, official } = c, cur = season === now;
+  const st = { series: 0, same: 0, games: 0, again: 0, fail: 0, left: 0, ok: 0, chk: 0, part: 0, diff: { gp: 0, g: 0, a: 0, u: 0 } };
+  const cut = new Date((c.today ?? Date.now()) - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
+  const have = new Map(((await c.state({ season })).series || []).map(x => [x[0], x[1]]));
+  for (let i = 0; i < subs.length; i++) {
+    const sub = subs[i];
+    if (c.timeUp() || c.full()) { st.left += subs.length - i; break; }
+    if (!cur && String(have.get(sub.id) || "").startsWith("v" + MATCH_V)) { st.same++; continue; }
+    let list;
+    try { const d = await c.get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }); list = (Array.isArray(d) ? d : [d]).flatMap(x => (x && x.Games) || []); }
+    catch (e) { st.fail++; continue; }
+    const L = list.filter(g => g.GameStatus === 2 && !g.DeniedResults && (!g.SubSerieID || g.SubSerieID === sub.id));
+    const hash = "v" + MATCH_V + fnv(JSON.stringify(L.map(g => [g.GameID, gameFp(g)]).sort((a, b) => a[0] - b[0])));
+    const recent = L.some(g => iso(g.GameDate) >= cut);
+    if (have.get(sub.id) === hash && !recent) { st.same++; continue; }
+    const got = L.length ? new Map(((await c.state({ season, ssid: sub.id })).games || []).map(x => [x[0], x])) : new Map();
+    let whole = true;
+    for (const g of L) {
+      const o = got.get(g.GameID), again = o && o[1] === gameFp(g) && o[3] === MATCH_V;
+      if (again && !(iso(g.GameDate) >= cut && Date.now() - o[2] > 6 * 36e5)) continue;
+      if (c.timeUp() || c.full()) { whole = false; break; }
+      try { const r = await c.fill({ season, game: { ...slim(g), SubSerieID: sub.id } }); if (again) { if (!r.same) st.again++; } else st.games++; }
+      catch (e) { if (e.ingest) throw e; whole = false; st.fail++; }
+    }
+    if (!whole) { st.part++; continue; }
+    if (have.get(sub.id) === hash) { st.same++; continue; }
+    let k = { ok: 0, chk: 0 };
+    const off = official && official.get(sub.id);
+    if (off && off.length && L.length) {
+      const M = await c.matches({ season, ssid: sub.id });
+      k = compareTotals(totals(await Promise.all((M.games || []).map(async x => unpackGame(JSON.parse(await unzip(x.z)))))), off);
+      st.ok += k.ok; st.chk += k.chk; Object.keys(st.diff).forEach(d => (st.diff[d] += k.diff[d]));
+    }
+    await c.fill({ season, series: { ssid: sub.id, hash, n: L.length, ok: k.ok, chk: k.chk } });
+    st.series++;
+  }
+  // Alla serier genomgångna utan fel: ssid 0 markerar när (match-state svarar med doneAt)
+  if (!st.left && !st.part && !st.fail && subs.length) await c.fill({ season, series: { ssid: 0, hash: "v" + MATCH_V, n: subs.length, ok: st.ok, chk: st.chk } });
+  c.log(`Matcher ${season}: ${st.games} nya eller ändrade, ${st.again} rättade i efterhand, ${st.series} serier klara, ${st.same} oförändrade` +
+    (st.part ? `, ${st.part} påbörjade` : "") + (st.left ? `, ${st.left} serier kvar till nästa gång` : "") + `, ${st.fail} fel` +
+    (st.chk ? `. Kontroll mot förbundets summor: ${st.ok} av ${st.chk} spelare stämmer exakt (avvikelser: matcher ${st.diff.gp}, mål ${st.diff.g}, assist ${st.diff.a}, utvisningar ${st.diff.u})` : ""));
+  return st;
+}
+
+/* Spärrlistan: spelare som bett om att inte finnas i registret (läggs in för hand i D1, tabellen hidden).
+   Loggen säger bara hur många, aldrig vilka. */
+export async function eraseHidden(c) {
+  const pids = (await c.fill({ hidden: 1 })).pids || [];
+  for (const pid of pids) {
+    const teams = new Set(((await c.get("career", { pid })).rows || []).map(x => x.season + ":" + x.tid));
+    for (const t of teams) {
+      const [season, tid] = t.split(":").map(Number);
+      for (const x of (await c.matches({ season, tid })).games || []) {
+        const p = JSON.parse(await unzip(x.z));
+        if (p.ro.some(L => L.some(r => r[0] === pid))) await c.fill({ season, erase: { gid: x.gid, pid } });
+      }
+    }
+    await c.fill({ hide: pid });
+  }
+  if (pids.length) c.log(`Spärrlistan: ${pids.length} spelare borttagna ur registret`);
+  return pids.length;
+}
