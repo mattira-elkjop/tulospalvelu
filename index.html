@@ -785,7 +785,7 @@ function viewTable(){
 }
 function viewSeries(){
   if(serStale(cur()))serLoad(cur());
-  if(!(cur().tpSeries||[]).length)return viewSwitch()+`<div class="card empty">${SER.busy?SER.msg||T("Räknar ut seriens poängliga…","Lasketaan sarjan pistepörssiä…"):T("Seriens poängliga kunde inte räknas ut just nu. Försök igen om en stund.","Sarjan pistepörssiä ei voitu laskea juuri nyt. Yritä hetken päästä uudelleen.")}</div>`;
+  if(!(cur().tpSeries||[]).length)return viewSwitch()+`<div class="card empty">${SER.busy?SER.msg||T("Räknar ut seriens poängliga…","Lasketaan sarjan pistepörssiä…"):cur().tpLevel==="res"?T("Seriens matcher är inte inlästa ännu. De läses in under natten, så titta gärna igen i morgon.","Sarjan otteluita ei ole vielä luettu sisään. Ne luetaan yön aikana, joten katso uudelleen huomenna."):T("Seriens poängliga kunde inte räknas ut just nu. Försök igen om en stund.","Sarjan pistepörssiä ei voitu laskea juuri nyt. Yritä hetken päästä uudelleen.")}</div>`;
   const s=cur(),k=statKey(),hasPM=(s.tpSeries||[]).some(r=>r.pm);
   const kk=k==="pm"&&!hasPM?"pts":k;
   const sfp=hasSerFD(s)&&(S.sfpos==="F"||S.sfpos==="D")?S.sfpos:"";
@@ -2631,13 +2631,14 @@ async function linkSave(){
    (teamSeason) med samma kod som våra egna matcher, så att reglerna är desamma. Inget av det sparas, utom
    seriens färdiga spelarlista (s.tpSeries), som i de serier där förbundet publicerar den själv.
    Utan register visas ingenting av det här, och appen ser ut som förut. */
-const serCalc=s=>!!(s&&s.tp&&s.tpLevel==="proto"&&regOn&&canUnzip()&&(s.tpAll||[]).some(x=>x.i));
+const serCalc=s=>!!(s&&s.tp&&(s.tpLevel==="proto"||s.tpLevel==="res")&&regOn&&canUnzip()&&(s.tpAll||[]).some(x=>x.i));
 const serFp=s=>(s.tpAll||[]).length+":"+(s.tpAll||[]).reduce((t,x)=>t+x.hg*3+x.ag*7+(x.i||0)%997,0);
 /* Uppackade matcher ur registret. want = seriens spelade matcher (s.tpAll) som ska vara med. Saknas några,
-   eller är resultatet ändrat, hämtar Workern dem från tulospalvelu (tre åt gången, högst 60). */
-async function regGames(season,q,want,msg){
+   eller är resultatet ändrat, hämtar Workern dem från tulospalvelu (tre åt gången, högst 60).
+   U11–U12 (night): protokollet är dolt, så Workern kan inte hämta matchen på begäran, bara nattjobbet. */
+async function regGames(season,q,want,msg,night){
   const M=await regMatches({season,...q}),fp=x=>["2",x.hg,x.ag,x.f].join("-");
-  const ask=want.filter(x=>x.i&&(!M.has(x.i)||M.get(x.i).fp!==fp(x))).slice(0,60),tot=ask.length;let k=0;
+  const ask=night?[]:want.filter(x=>x.i&&(!M.has(x.i)||M.get(x.i).fp!==fp(x))).slice(0,60),tot=ask.length;let k=0;
   if(regOn)await Promise.all([1,2,3].map(async()=>{for(let x;(x=ask.shift());){const r=await regMatch(season,{GameID:x.i,GameStatus:2,HomeGoals:x.hg,AwayGoals:x.ag,FinishedType:x.f});if(r)M.set(r.gid,r);k++;if(msg&&tot>3)msg(k,tot)}}));
   const out=[],ids=new Set(want.map(x=>x.i)); /* träningsmatcher bara om serien själv är en träningsserie */
   for(const r of M.values()){if(r.tr&&!ids.has(r.gid))continue;const p=await regOpen(r);if(p)out.push(unpackGame(p))}
@@ -2683,7 +2684,7 @@ async function oppLoad(s,g,tid,k){
   const done={at:Date.now()};
   try{
     const name=g.opp||(g.home?g.a:g.h),want=(s.tpAll||[]).filter(x=>x.h===name||x.a===name),{season}=s.tp;
-    const games=await regGames(season,{tid},want),o=teamSeason(season,tid,games);
+    const games=await regGames(season,{tid},want,null,s.tpLevel==="res"),o=teamSeason(season,tid,games);
     const x=withSeason(o,()=>({R:teamStats(o.matches),G:gameStates(o.matches),st:computeStats(o.matches)}));
     if(x.R.gp){
       const id=r=>r.p.tpid,gk=x.st.filter(r=>r.ggp>0).sort((a,b)=>b.ggp-a.ggp||b.gsec-a.gsec).slice(0,3);
@@ -2733,7 +2734,8 @@ function oppCards(g,opp,A){
   return html;
 }
 
-/* ---------- seriens spelarlista när förbundet inte publicerar den (U13) ----------
+/* ---------- seriens spelarlista när förbundet inte publicerar den (U11–U13) ----------
+   U13: ur protokollen. U11–U12: ur laguppställningarna, bara när ett lags mål stämmer med resultatet (tpBoxGame).
    Räknas ur alla lags matcher i serien. Har en spelare spelat för två lag i serien blir det en rad, som i
    förbundets egna listor, under laget med flest matcher. */
 const SER={busy:null,msg:"",err:{}};
@@ -2743,20 +2745,22 @@ async function serLoad(s){
   SER.busy=s.id;SER.msg="";const show=()=>{if(view()==="serie"&&S.tab==="lista"&&cur()===s)render(true)};
   try{
     const {season,ssid,serieId}=s.tp,fp=serFp(s),all=s.tpAll||[];
-    const games=(await regGames(season,{ssid},all,(k,n)=>{SER.msg=T(`Hämtar match ${k} av ${n}…`,`Haetaan ottelua ${k}/${n}…`);show()})).filter(u=>u.g.SubSerieID===ssid);
+    const games=(await regGames(season,{ssid},all,(k,n)=>{SER.msg=T(`Hämtar match ${k} av ${n}…`,`Haetaan ottelua ${k}/${n}…`);show()},s.tpLevel==="res")).filter(u=>u.g.SubSerieID===ssid);
     if(!games.length)throw new Error("tom");
-    const names=new Map(),by=new Map();
+    const names=new Map(),by=new Map(),used=new Map(); /* used: hur många av matchens två lag som har siffror */
     s.players.forEach(p=>{if(p.tpid)names.set(p.tpid,p.tpName||p.name)});
     const tids=uniq(games.flatMap(u=>[u.g.HomeTeam,u.g.AwayTeam])),abbr=new Map(games.flatMap(u=>[[u.g.HomeTeam,u.g.HomeTeamAbbrv],[u.g.AwayTeam,u.g.AwayTeamAbbrv]]));
     await pool(tids,3,async tid=>{
-      const o=teamSeason(season,tid,games),st=withSeason(o,()=>computeStats(o.matches)).filter(r=>r.p.tpid&&r.tgp);
+      const o=teamSeason(season,tid,games);o.matches.forEach(m=>{if(!m.nostats)used.set(m.gid,(used.get(m.gid)||0)+1)});
+      const st=withSeason(o,()=>computeStats(o.matches)).filter(r=>r.p.tpid&&r.tgp);
       if(tid!==s.tp.tid){const N=await pidNames(season,serieId,tid,st.map(r=>r.p.tpid).filter(id=>!names.has(id)),games);N.forEach((n,id)=>{if(!names.has(id))names.set(id,n)})}
       st.forEach(r=>{const id=r.p.tpid;if(!by.has(id))by.set(id,[]);by.get(id).push({t:abbr.get(tid)||"",tid,gp:r.tgp,g:r.g+r.gg,a:r.a+r.gas,u:r.u+r.gu,nr:r.p.nr})});
     });
     s.tpSeries=[...by].map(([id,L])=>{L.sort((a,b)=>b.gp-a.gp);const sum=f=>L.reduce((t,x)=>t+x[f],0);return {id,n:names.get(id)||"#"+L[0].nr,t:L[0].t,tid:L[0].tid,gp:sum("gp"),g:sum("g"),a:sum("a"),u:sum("u"),pm:0,y:0,r:""}});
-    s.tpSerN=[all.filter(x=>games.some(u=>u.g.GameID===x.i)).length,all.length];
+    const got=all.filter(x=>games.some(u=>u.g.GameID===x.i)).length;
+    s.tpSerN=[all.filter(x=>used.get(x.i)===2).length,all.length];
     /* Saknas matcher provas det igen vid nästa besök i listan (tidigast om tio minuter) */
-    if(s.tpSerN[0]===s.tpSerN[1])s.tpSerFp=fp;else{s.tpSerFp="del";SER.err[s.id]=Date.now()}
+    if(got===all.length)s.tpSerFp=fp;else{s.tpSerFp="del";SER.err[s.id]=Date.now()}
     persist();
   }catch(e){SER.err[s.id]=Date.now()}
   SER.busy=null;SER.msg="";show();
@@ -2765,7 +2769,7 @@ async function serLoad(s){
 function serNote(s){
   if(!s.tpSerFp)return "";
   const [n,all]=s.tpSerN||[0,0];
-  return `<p class="note">${T("Förbundet publicerar ingen poängliga för serien, så den räknas ur alla lags matchprotokoll.","Liitto ei julkaise sarjan pistepörssiä, joten se lasketaan kaikkien joukkueiden pöytäkirjoista.")}${n<all?" "+T(`${n} av ${all} matcher är med.`,`Mukana ${n}/${all} ottelua.`):""}</p>`;
+  return `<p class="note">${T("Förbundet publicerar ingen poängliga för serien, så den räknas ur alla lags matcher.","Liitto ei julkaise sarjan pistepörssiä, joten se lasketaan kaikkien joukkueiden otteluista.")}${n<all?" "+T(`${n} av ${all} matcher är med i sin helhet.`,`Kokonaan mukana ${n}/${all} ottelua.`)+(s.tpLevel==="res"?" "+T("I resten saknas spelarnas siffror för minst ett av lagen, eller så stämmer de inte med resultatet.","Muista puuttuvat ainakin toisen joukkueen pelaajatilastot, tai ne eivät täsmää tulokseen."):""):""}</p>`;
 }
 /* ---------- sök lag när ett lag läggs till ----------
    Workerns lagregister (teams, fylls av det nattliga jobbet) har alla lag med serie, förening och ort. Hela
@@ -3063,7 +3067,7 @@ function imgSheet(){
    sidan om direkt, utom när ett formulär är öppet: då visas en rad med knappen Uppdatera. Laddas samma
    gamla version igen (cache hos GitHub Pages) försöker appen inte igen på 10 minuter, så den aldrig
    laddar om i en slinga. */
-const APP_V="47d87d607c31";
+const APP_V="9b7672ed36f8";
 let updAt=0;
 const formOpen=()=>!!(S.mform||S.ev||S.edit||S.sheet||S.link||S.csvText)||(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
 async function checkUpdate(){

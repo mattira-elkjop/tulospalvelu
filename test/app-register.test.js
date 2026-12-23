@@ -208,7 +208,7 @@ test("seriens poängliga och motståndaren räknas ur registret, med samma regle
   for (const r of A.computeStats(s.matches)) { const x = by(r.p.tpid); assert.deepEqual([x.gp, x.g, x.a, x.u, x.tid], [r.tgp, r.g + r.gg, r.a + r.gas, r.u + r.gu, TID]); }
   assert.deepEqual(by(21), { id: 21, n: "Vieras Yksi", t: "Borta", tid: OPP, gp: 6, g: 6, a: 0, u: 12, pm: 0, y: 0, r: "" });
   assert.equal(by(22).n, "Vieras Kaksi", "saknas i truppen: namnet kommer ur en laguppställning");
-  assert.match(A.viewLista(), /Vieras Yksi/); assert.match(A.viewLista(), /räknas ur alla lags matchprotokoll/);
+  assert.match(A.viewLista(), /Vieras Yksi/); assert.match(A.viewLista(), /räknas ur alla lags matcher/);
   // Oförändrade resultat: räknas inte om, och listan finns kvar efter nästa hämtning
   A.calls.length = 0; await A.tpSync(false); A.viewLista(); assert.equal(s.tpSeries.length, 6); assert.ok(!A.calls.includes("matches") || !A.SER.busy);
   assert.equal([...A.players].map(p => p.tpid).sort().join(), s.players.map(p => p.tpid).sort().join(), "det tillfälliga laget lämnar inget efter sig");
@@ -230,4 +230,30 @@ test("utan register finns varken seriens uträknade lista eller motståndarens k
   assert.ok(!A.views().some(v => v[0] === "serie"));
   A.calls.length = 0; const html = A.prepCards({ opp: "Borta", ot: OPP, home: true, h: "Hem", a: "Borta", date: "2027-01-01" });
   assert.match(html, /Inför matchen/); assert.ok(!/Hämtar motståndarens|Borta den här säsongen <span/.test(html)); assert.equal(A.calls.length, 0);
+});
+
+/* U11–U12: protokollen är dolda, siffrorna kommer ur laguppställningarna som nattjobbet läst in */
+test("seriens poängliga för U11–U12: ur laguppställningarna, utan anrop per match", async () => {
+  const w = await setup();
+  for (const g of w.W.games) {
+    g.DeniedStats = 1; w.W.rep[g.GameID] = null;
+    const own = [{ ...OWN[0], Goals: 1 }, { ...OWN[1], Goals: 1, Assists: 1, PenMin: 1 }, { ...OWN[2], GA: 1, Saves: 9 }], them = [{ ...THEM[0], Goals: 1 }, { ...THEM[1], GA: 2, Saves: 12 }], home = g.HomeTeam === TID;
+    if (g.GameID === 1006) them[0].Goals = 0; // motståndarens mål stämmer inte med resultatet: lagets siffror används inte
+    w.W.sum[g.GameID] = { HomeTeamGameRoster: { Players: home ? own : them }, AwayTeamGameRoster: { Players: home ? them : own } };
+  }
+  const A = w.app(), s = A.cur(); await A.tpSync(false); A.sync();
+  assert.equal(s.tpLevel, "res"); A.S.view = "serie"; A.S.hide = false;
+  const done = async () => { for (let i = 0; i < 50 && A.SER.busy; i++) await new Promise(r => setTimeout(r, 20)); };
+  A.calls.length = 0; A.viewLista(); await done();
+  assert.deepEqual(A.calls.filter(c => /^match/.test(c)), ["matches"], "matcherna kan inte hämtas en och en");
+  assert.match(A.viewLista(), /inte inlästa ännu/);
+  await w.fillAll(); A.SER.err = {}; A.calls.length = 0; A.viewLista(); await done();
+  assert.deepEqual(A.calls.filter(c => /^match/.test(c)), ["matches"]);
+  const row = id => { const r = s.tpSeries.find(x => x.id === id); return [r.n, r.gp, r.g, r.a, r.u]; };
+  assert.deepEqual(row(1), ["Testi Alfa", 6, 6, 0, 0]); assert.deepEqual(row(2), ["Testi Beta", 6, 6, 6, 6]);
+  assert.deepEqual(row(21), ["Vieras Yksi", 5, 5, 0, 0]);
+  assert.deepEqual([...s.tpSerN], [5, 6]); const html = A.viewLista();
+  assert.match(html, /5 av 6 matcher är med i sin helhet/); assert.match(html, /stämmer de inte med resultatet/);
+  // Allt som finns är inläst: räknas inte om vid nästa besök
+  A.SER.err = {}; A.calls.length = 0; A.viewLista(); assert.equal(A.SER.busy, null); assert.equal(A.calls.length, 0);
 });

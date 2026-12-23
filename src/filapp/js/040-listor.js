@@ -59,7 +59,7 @@ function viewTable(){
 }
 function viewSeries(){
   if(serStale(cur()))serLoad(cur());
-  if(!(cur().tpSeries||[]).length)return viewSwitch()+`<div class="card empty">${SER.busy?SER.msg||T("Räknar ut seriens poängliga…","Lasketaan sarjan pistepörssiä…"):T("Seriens poängliga kunde inte räknas ut just nu. Försök igen om en stund.","Sarjan pistepörssiä ei voitu laskea juuri nyt. Yritä hetken päästä uudelleen.")}</div>`;
+  if(!(cur().tpSeries||[]).length)return viewSwitch()+`<div class="card empty">${SER.busy?SER.msg||T("Räknar ut seriens poängliga…","Lasketaan sarjan pistepörssiä…"):cur().tpLevel==="res"?T("Seriens matcher är inte inlästa ännu. De läses in under natten, så titta gärna igen i morgon.","Sarjan otteluita ei ole vielä luettu sisään. Ne luetaan yön aikana, joten katso uudelleen huomenna."):T("Seriens poängliga kunde inte räknas ut just nu. Försök igen om en stund.","Sarjan pistepörssiä ei voitu laskea juuri nyt. Yritä hetken päästä uudelleen.")}</div>`;
   const s=cur(),k=statKey(),hasPM=(s.tpSeries||[]).some(r=>r.pm);
   const kk=k==="pm"&&!hasPM?"pts":k;
   const sfp=hasSerFD(s)&&(S.sfpos==="F"||S.sfpos==="D")?S.sfpos:"";
