@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../proxy/worker.js";
-import { crawl, junior, compact } from "../scripts/crawl.mjs";
+import { crawl, junior, compact, pacer } from "../scripts/crawl.mjs";
 import { gameLines } from "../scripts/protocol.mjs";
 
 // Minimal D1 ovanpå node:sqlite: prepare().bind().all()/run(), batch()
@@ -349,4 +349,32 @@ test("gamla säsonger (till 2019–20) med gamla nivånamn: läses om en gång, 
   assert.deepEqual(c.rows.filter(r => r.season === 2020).map(r => [r.lv, r.gp]).sort(), [["C2 AA", 20], ["U18", 2]]);
   assert.equal((await done())[2020], 1);
   calls = 0; await crawl({ ...opts }); assert.equal(calls, 1, "bara pågående säsongs nivåer: 2020 är klar");
+});
+
+test("takten mot tulospalvelu: ned vid 429, stegvis upp igen, lär sig gränsen", () => {
+  const p = pacer(1500), ok = n => { for (let i = 0; i < n; i++) p.ok(); };
+  ok(1000); assert.equal(p.gap, 1500, "aldrig fortare än grundtakten");
+  p.hit(); assert.equal(p.gap, 4000);
+  ok(39); assert.equal(p.gap, 4000); ok(1); assert.equal(p.gap, 3500);
+  ok(120); assert.equal(p.gap, 2000); ok(100); assert.equal(p.gap, 2000, "stannar strax under takten som gav spärren");
+  p.hit(); assert.equal(p.gap, 4000); ok(39); assert.equal(p.gap, 4000, "räkningen börjar om");
+  ok(1 + 200); assert.equal(p.gap, 2500);
+  ok(400); assert.equal(p.gap, 2000, "efter lång tid utan spärr provas lite fortare"); ok(800); assert.equal(p.gap, 1500); ok(5000); assert.equal(p.gap, 1500);
+  for (let i = 0; i < 20; i++) { p.hit(); ok(3); } assert.equal(p.gap, 4000, "spärr på spärr: aldrig långsammare än fyra sekunder");
+  ok(396); assert.equal(p.gap, 4000); ok(1); assert.equal(p.gap, 3500);
+  // En server som bara tål ett anrop per 2,2 s: takten hittar dit, med få spärrar
+  const q = pacer(1500); let hits = 0, t = 0; const N = 8000;
+  for (let i = 0; i < N; i++) { t += q.gap; if (q.gap < 2200) { q.hit(); hits++; t += 60000; } else q.ok(); }
+  assert.ok(hits <= 25, hits + " spärrar"); assert.ok(t / N < 3200, "snitt " + t / N);
+});
+
+test("det nattliga jobbet: efter en spärr går takten upp igen", async () => {
+  let n = 0; const waits = [], logs = [];
+  const f = async url => { n++; if (n === 3) return new Response("", { status: 429 });
+    const u = String(url), j = /getlevels/.test(u) ? [{ LevelID: 1, LevelName: "U14 Valkoinen" }] : /getdistricts/.test(u) ? [{ DistrictID: 1 }] : /getsubseries/.test(u) ? Array.from({ length: 200 }, (_, i) => ({ subSerieId: i + 1, subSerieName: "S" + i })) : {};
+    return new Response(JSON.stringify(j)); };
+  await crawl({ fetch: f, sleep: async ms => { waits.push(ms); }, gap: 1500, season: 2027, seasons: 1, full: 0, key: KEY, matches: false, log: m => logs.push(m) });
+  const near = v => waits.filter(w => w > v - 400 && w <= v).length;
+  assert.equal(waits.filter(w => w === 60e3).length, 1); assert.ok(near(4000) >= 30 && near(4000) <= 45, "fyra sekunder: " + near(4000)); assert.ok(near(2000) > 100, "två sekunder: " + near(2000));
+  assert.match(logs.at(-1), /1 gånger 429 \(takt på slutet 2 s\)/);
 });

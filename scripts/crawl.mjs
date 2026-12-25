@@ -60,11 +60,26 @@ const ingestError = status => Object.assign(new Error("Kan inte skriva till regi
   status === 404 ? "Workern har ingen INGEST_KEY eller ingen databas (Cloudflare: Workern → Settings → Variables and Secrets, namn INGEST_KEY, typ Secret)"
     : status === 403 ? "INGEST_KEY i GitHub och i Cloudflare är olika" : "Workern svarade " + status)), { ingest: true });
 
+/* Takten mot tulospalvelu. Vid en spärr (429) går den ned till ett anrop var fjärde sekund och ökar sedan stegvis
+   igen, men bara till strax under takten som gav spärren (floor). Går det bra länge provas lite fortare igen.
+   Får vi spärrar hela tiden blir det alltså fyra sekunder, aldrig mer än grundtakten åt andra hållet. */
+const SLOW = 4000, STEP = 500, UP_AFTER = 40, PROBE_AFTER = 400;
+export function pacer(base) {
+  const p = { gap: base, floor: base, n: 0,
+    hit() { p.floor = Math.max(p.floor, Math.min(SLOW, p.gap + STEP)); p.gap = Math.max(base, SLOW); p.n = 0; },
+    ok() {
+      p.n++;
+      if (p.gap > p.floor) { if (p.n >= UP_AFTER) { p.gap = Math.max(p.floor, p.gap - STEP); p.n = 0; } }
+      else if (p.floor > base && p.n >= PROBE_AFTER) { p.floor = p.gap = Math.max(base, p.floor - STEP); p.n = 0; }
+    } };
+  return p;
+}
+
 export async function crawl(opts = {}) {
   const fetchFn = opts.fetch || fetch, sleep = opts.sleep || (ms => new Promise(r => setTimeout(r, ms)));
   const log = opts.log || console.log, now = opts.season || seasonNow(), t0 = Date.now();
   const budget = opts.budgetMs ?? BUDGET_MS, maxRows = opts.maxRows ?? MAX_ROWS, nSeasons = opts.seasons ?? SEASONS;
-  const st = { calls: 0, n429: 0, written: 0, gap: opts.gap ?? 1500, last: 0 };
+  const st = { calls: 0, n429: 0, written: 0, last: 0 }, pace = pacer(opts.gap ?? 1500);
   const timeUp = () => Date.now() - t0 > budget;
   /* Skrivna rader i dag (UTC, som D1 räknar), även av dygnets tidigare körningar: räknaren ligger i match_series
      under säsong 2000 med datumet som serie. Vid ett nytt dygn börjar den om. */
@@ -74,7 +89,7 @@ export async function crawl(opts = {}) {
 
   async function get(path, params) {
     for (let i = 0; ; i++) {
-      const w = st.last + st.gap - Date.now();
+      const w = st.last + pace.gap - Date.now();
       if (w > 0) await sleep(w);
       st.last = Date.now();
       const r = await fetchFn(WORKER + path + "?" + new URLSearchParams(params), { headers: { accept: "application/json" } });
@@ -82,11 +97,12 @@ export async function crawl(opts = {}) {
       if (r.status === 429) {
         st.n429++;
         if (i >= 10) throw Object.assign(new Error("429"), { status: 429 });
-        st.gap = Math.max(st.gap, 4000);
+        pace.hit();
         await sleep(60e3);
         continue;
       }
       if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+      pace.ok();
       return r.json();
     }
   }
@@ -118,11 +134,12 @@ export async function crawl(opts = {}) {
   /* Matchregistret (scripts/matches.mjs). fill hämtar en match från tulospalvelu genom Workern, i samma takt som get. */
   const post429 = async (path, body) => {
     for (let i = 0; ; i++) {
-      if (body.game) { const w = st.last + st.gap - Date.now(); if (w > 0) await sleep(w); st.last = Date.now(); st.calls++; }
+      if (body.game) { const w = st.last + pace.gap - Date.now(); if (w > 0) await sleep(w); st.last = Date.now(); st.calls++; }
       const r = await fetchFn(WORKER + path, { method: "POST", headers: { "content-type": "application/json", "x-ingest-key": KEY || opts.key }, body: JSON.stringify(body) });
-      if (r.status === 429 && i < 10) { st.n429++; st.gap = Math.max(st.gap, 4000); await sleep(60e3); continue; }
+      if (r.status === 429 && i < 10) { st.n429++; pace.hit(); await sleep(60e3); continue; }
       if (r.status === 403) throw ingestError(403);
       if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+      if (body.game) pace.ok();
       const j = await r.json();
       st.written += j.written || 0;
       if (st.written - quota.saved > 2000) await saveQuota();
@@ -309,7 +326,7 @@ export async function crawl(opts = {}) {
     } catch (e) { if (e.ingest) throw e; if (e.status === 404) break; log(`Matcher ${season}: avbrutet (${e.message}), fortsätter nästa gång`); }
   }
   if (opts.matches !== false && st.written > quota.saved) await saveQuota().catch(e => { if (e.status !== 404) throw e; });
-  log(`Totalt: ${st.calls} anrop, ${st.n429} gånger 429, ${st.written} skrivna rader, ${Math.round((Date.now() - t0) / 60e3)} min`);
+  log(`Totalt: ${st.calls} anrop, ${st.n429} gånger 429 (takt på slutet ${pace.gap / 1000} s), ${st.written} skrivna rader, ${Math.round((Date.now() - t0) / 60e3)} min`);
   return st;
 }
 
