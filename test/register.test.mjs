@@ -378,3 +378,37 @@ test("det nattliga jobbet: efter en spärr går takten upp igen", async () => {
   assert.equal(waits.filter(w => w === 60e3).length, 1); assert.ok(near(4000) >= 30 && near(4000) <= 45, "fyra sekunder: " + near(4000)); assert.ok(near(2000) > 100, "två sekunder: " + near(2000));
   assert.match(logs.at(-1), /1 gånger 429 \(takt på slutet 2 s\)/);
 });
+
+test("det nattliga jobbet: en serie som alltid ger 500 stoppar inte säsongen om nivån har en gemensam lista", async () => {
+  const P = (id, g) => ({ PlayerID: id, TeamID: 7, TeamAbbrv: "L", PlayerGames: 20, PlayerGoals: g, Yob: "2006" });
+  // lists: seriens spelare, null = 500 från tulospalvelu
+  const run = async (lists, before) => {
+    const e = env(), logs = [];
+    if (before) await before(e);
+    const f = async (url, init) => {
+      const u = new URL(url), p = u.pathname.slice(1), q = Object.fromEntries(u.searchParams), J = b => new Response(JSON.stringify(b));
+      if (p === "ingest" || p === "crawl-state") return call(e, p + (u.search || ""), init);
+      if (p === "helpers/getlevels") return J(q.season === "2021" ? [] : [{ LevelID: 1, LevelName: "D1 AA" }]);
+      if (p === "helpers/getdistricts") return J([{ DistrictID: 9 }]);
+      if (p === "serie/helpers/getsubseries") return J(lists.map((x, i) => ({ subSerieId: i + 1, subSerieName: "lohko " + (i + 1) })));
+      if (p === "helpers/getplayers") { const L = lists[q.subSerieId - 1]; return L ? J({ Players: L }) : new Response("{}", { status: 500 }); }
+      assert.fail("oväntat anrop: " + p);
+    };
+    const go = () => crawl({ fetch: f, sleep: async () => {}, gap: 0, season: 2021, seasons: 2, full: 0, key: KEY, matches: false, log: m => logs.push(m) });
+    await go();
+    const c = await (await call(e, "career?pid=501")).json();
+    return { e, go, logs, done: (c.seasons.find(s => s.season === 2020) || {}).done || 0, rows: c.rows.filter(r => r.season === 2020) };
+  };
+  const all = [P(501, 9), P(502, 1)];
+  const a = await run([null, all, all, all]);
+  assert.equal(a.done, 1); assert.deepEqual(a.rows.map(r => [r.gp, r.g]), [[20, 9]], "räknas en gång");
+  assert.match(a.logs.join("\n"), /0 fel, 1 med fel har nivåns gemensamma lista, klar/);
+  // Som i drift: de andra serierna sparades en tidigare natt
+  const b = await run([all, all, all, all]), st = (await (await call(b.e, "crawl-state?season=2020")).json()).series;
+  const d = await run([null, all, all, all], async e => { for (const [id, hash] of st.slice(1)) await post(e, { season: 2020, ssid: id, name: "x", level: "D1 AA", hash, rows: id === 2 ? [[501, 7, "L", 20, 9, 0, 0, 2006]] : [] }); });
+  assert.equal(d.done, 1); assert.deepEqual(d.rows.map(r => r.g), [9]);
+  // Olika listor, för få serier eller tomma listor: serien är ett fel och säsongen inte klar
+  for (const lists of [[null, all, all, [P(501, 3)]], [null, all, all], [null, [], [], []], [null, null, null, null]]) {
+    const x = await run(lists); assert.equal(x.done, 0); assert.match(x.logs.join("\n"), /[14] fel, fortsätter nästa gång/);
+  }
+});

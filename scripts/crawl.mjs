@@ -208,7 +208,7 @@ export async function crawl(opts = {}) {
     const owner = new Map();
     for (const [id, h] of have) if (h && !String(h).startsWith("p") && !owner.has(h)) owner.set(h, id);
     const { levels, subs } = await listSubs(season);
-    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0, dups = 0, held = 0, nomatch = 0;
+    let done = 0, saved = 0, same = 0, fail = 0, rows = 0, pser = 0, pgames = 0, plines = 0, dups = 0, held = 0, nomatch = 0, shared = 0; const broken = [];
     const mem = [], statSubs = new Set(), hashOf = new Map(); // hela säsongens rader till jämförelsegrupperna
     /* Serie utan spelarstatistik: matcherna ur protokollen. Ger true när alla matcher är sparade. */
     async function fromProtocols(sub) {
@@ -265,8 +265,16 @@ export async function crawl(opts = {}) {
         saved++; done++;
       } catch (e) {
         if (e.ingest) throw e;
-        fail++;
+        if (season < now && e.status >= 500) broken.push(sub); else fail++;
       }
+    }
+    /* Tulospalvelu svarar 500 varje gång för enstaka gamla serier (D1 AA 2019–20, 3959). Har alla andra serier på
+       nivån (minst tre) samma lista är det hela nivåns, och raderna är redan sparade. Annars är serien ett fel. */
+    for (const sub of broken) {
+      const hs = subs.filter(o => o.level === sub.level && !broken.includes(o)).map(o => String(hashOf.get(o.id) ?? have.get(o.id) ?? ""));
+      if (hs.length < 3 || !hs[0] || hs[0].startsWith("p") || hs.some(h => h !== hs[0]) || full()) { fail++; continue; }
+      await post({ season, ssid: sub.id, name: sub.name, level: sub.level, hash: hs[0], rows: [] });
+      hashOf.set(sub.id, hs[0]); shared++; done++;
     }
     const complete = done === subs.length && levels.length > 0;
     /* Jämförelsegrupper och genombrott: bara när hela säsongen hämtats (alla serier, inga fel) */
@@ -302,7 +310,7 @@ export async function crawl(opts = {}) {
     const doneNow = complete && held === 0 && (!isFull || normsOk);
     if (doneNow) await post({ season, done: 1, n: subs.length, v: old ? OLD_V : isFull ? REG_V : 1 });
     log(`Säsong ${season}: ${levels.length} nivåer, ${subs.length} serier, ${saved} sparade (${rows} rader), ${same} oförändrade, ${fail} fel` +
-      (held ? `, ${held} väntar (dygnets skrivningar slut)` : "") + (doneNow ? ", klar" : ", fortsätter nästa gång") +
+      (shared ? `, ${shared} med fel har nivåns gemensamma lista` : "") + (held ? `, ${held} väntar (dygnets skrivningar slut)` : "") + (doneNow ? ", klar" : ", fortsätter nästa gång") +
       (pgames ? `. Ur protokollen: ${pgames} matcher (${plines} rader) i ${pser} serier` : "") + (nomatch ? `, ${nomatch} U11–U12-matcher stämde inte med resultatet` : ""));
     if (season === now && opts.matches !== false) {
       const off = new Map();
