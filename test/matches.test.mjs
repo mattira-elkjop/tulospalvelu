@@ -150,11 +150,11 @@ const ctx = (s, list, o = {}) => ({ season: SEASON, now: SEASON, subs: [{ id: 77
 test("nattligt jobb: bara nya, ändrade och färska matcher hämtas, och serien kontrolleras mot förbundets summor", async () => {
   const s = setup(), logs = [], today = fiDate(Date.now());
   s.games.set(1, upstream(1)); s.games.set(2, upstream(2, { date: today })); s.games.set(3, upstream(3));
-  const list = [sched(1), sched(2, { date: today }), sched(3, { status: 0 }), sched(4, { ssid: 78 })];
+  const list = [sched(1), sched(2, { date: today }), sched(3, { status: 0 })];
   // Förbundets lista: [pid, tid, lag, matcher, mål, assist, utv.min]. Spelaren 209 har ett mål för mycket där.
   const official = new Map([[77, [[107, 1, "Hem", 2, 2, 0, 4], [108, 1, "Hem", 2, 4, 2, 0], [209, 2, "Borta", 2, 3, 0, 0], [999, 1, "Hem", 0, 0, 0, 0]]]]);
   let st = await crawlMatches(ctx(s, list, { official, log: m => logs.push(m) }));
-  assert.equal(st.games, 2, "varken kommande matcher eller andra seriers matcher");
+  assert.equal(st.games, 2, "inte kommande matcher");
   assert.deepEqual([st.ok, st.chk, st.diff.g], [2, 3, 1]);
   assert.match(logs[0], /2 av 3 spelare stämmer exakt \(avvikelser: matcher 0, mål 1/);
   assert.ok(!/HEMLIG|Hem\b/.test(logs[0]));
@@ -338,5 +338,37 @@ test("historik: säsongerna fylls bakåt en gång, aldrig på matchtid, och matc
 
 test("kontrollen mot förbundets summor räknar per spelare, även för den som spelat för två lag i serien", () => {
   const T = new Map([["5|1", [3, 1, 0, 2]], ["5|2", [2, 0, 4, 0]], ["6|1", [1, 0, 0, 0]]]);
-  assert.deepEqual(compareTotals(T, [[5, 1, "A", 5, 1, 4, 2], [6, 1, "A", 2, 0, 0, 0], [7, 1, "A", 0, 0, 0, 0]]), { ok: 1, chk: 2, diff: { gp: 1, g: 0, a: 0, u: 0 } });
+  assert.deepEqual(compareTotals(T, [[5, 1, "A", 5, 1, 4, 2], [6, 1, "A", 2, 0, 0, 0], [7, 1, "A", 0, 0, 0, 0]]), { ok: 1, chk: 2, nl: 0, diff: { gp: 1, g: 0, a: 0, u: 0 } });
+});
+
+/* Mellanserien i U16 SM och slutspelet i U20 Mestis finns inte i listan över serier, bara i grundseriens spelschema */
+test("nattligt jobb: gömda delserier läses in med grundserien, en gång, och räknas i kontrollen", async () => {
+  const s = setup(), logs = []; [1, 2, 3].forEach(i => s.games.set(i, upstream(i))); s.games.set(4, upstream(4, { ssid: 901 })); s.games.set(5, upstream(5, { ssid: 78 }));
+  const L77 = [sched(1), sched(2), sched(4, { ssid: 901 }), sched(5, { ssid: 78 })], L78 = [sched(5, { ssid: 78 }), sched(4, { ssid: 901 })];
+  const off = n => [[107, 1, "Hem", n, n, 0, 2 * n], [108, 1, "Hem", n, 2 * n, n, 0], [101, 1, "Hem", n, 0, 0, 0]];
+  const x = { now: SEASON + 1, subs: [{ id: 77 }, { id: 78 }], get: async (p, q) => [{ Games: q.subSerieId === 77 ? L77 : L78 }] }, official = new Map([[77, off(3)], [78, off(1)]]);
+  // Som före rättelsen: serie 77 är klar utan den gömda matchen och stämde inte, serie 78 stämde
+  const { fnv } = await import("../scripts/matches.mjs"), { gameFp } = await import("../scripts/protocol.mjs"), old = L => "v1" + fnv(JSON.stringify(L.map(g => [g.GameID, gameFp(g)])));
+  for (const g of [L77[0], L77[1], L78[0]]) await s.fill({ season: SEASON, game: g });
+  await s.fill({ season: SEASON, series: { ssid: 77, hash: old(L77.slice(0, 2)), n: 2, ok: 0, chk: 3 } }); await s.fill({ season: SEASON, series: { ssid: 78, hash: old(L78.slice(0, 1)), n: 1, ok: 3, chk: 3 } });
+  let asked = 0, st = await crawlMatches(ctx(s, null, { official: async id => { asked++; return official.get(id); }, log: m => logs.push(m), x }));
+  assert.deepEqual([st.games, st.ok, st.chk, st.fail], [1, 3, 3, 0], logs[0]);
+  assert.equal(asked, 1, "serien som redan stämde jämförs inte igen");
+  assert.deepEqual((await s.get("matches?season=2027&ssid=901")).games.map(g => g.gid), [4], "sparas under sin egen serie");
+  const S = (await s.get("match-state?season=2027")).series.filter(y => y[0]);
+  assert.deepEqual(S.map(y => [y[0], y[1].slice(0, 3), ...y.slice(2)]), [[77, "v1b", 3, 3, 3], [78, "v1b", 1, 3, 3]], "matchen räknas inte i båda serierna");
+  st = await crawlMatches(ctx(s, null, { official, x: { ...x, get: async () => assert.fail("klar säsong hämtas inte igen") } }));
+  assert.equal(st.same, 2);
+  // Pågående säsong: ny gömd match hittas, oförändrat kostar inga matchanrop
+  s.games.set(6, upstream(6, { ssid: 901 })); L77.push(sched(6, { ssid: 901 })); official.set(77, off(4));
+  st = await crawlMatches(ctx(s, null, { official, x: { ...x, now: SEASON } })); assert.deepEqual([st.games, st.ok, st.chk], [1, 3, 3]);
+  const n = s.calls.length; st = await crawlMatches(ctx(s, null, { official, x: { ...x, now: SEASON } })); assert.deepEqual([st.games, st.same, s.calls.length - n], [0, 2, 0]);
+});
+
+test("nattligt jobb: lag utan laguppställning hos tulospalvelu är inte en avvikelse, men bara så många matcher som saknas", async () => {
+  const s = setup(), logs = [], b = upstream(2); b.sum = { ...b.sum, HomeTeamGameRoster: { Players: [] } }; s.games.set(1, upstream(1)); s.games.set(2, b);
+  const official = new Map([[77, [[107, 1, "Hem", 2, 2, 0, 4], [108, 1, "Hem", 3, 4, 2, 0], [101, 1, "Hem", 2, 0, 0, 0], [209, 2, "Borta", 2, 3, 0, 0]]]]);
+  const st = await crawlMatches(ctx(s, [sched(1), sched(2)], { official, log: m => logs.push(m) }));
+  assert.deepEqual([st.nl, st.ok, st.chk, st.diff.gp, st.diff.g], [2, 0, 2, 1, 2], "108 saknar två matcher men laget bara en uppställning, 209 har ett mål för mycket");
+  assert.match(logs[0], /2 spelare i lag där tulospalvelu saknar laguppställning är inte jämförda/);
 });

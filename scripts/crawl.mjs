@@ -213,7 +213,7 @@ export async function crawl(opts = {}) {
     /* Serie utan spelarstatistik: matcherna ur protokollen. Ger true när alla matcher är sparade. */
     async function fromProtocols(sub) {
       const list = protoGames(await get("helpers/getgames", { season, subSerieId: sub.id, teamid: 0, districtid: 0, gamedays: 3, dog: "", levelid: -1, dwl: 0 }), season === now)
-        .filter(g => !g.SubSerieID || g.SubSerieID === sub.id);
+        .filter(g => !g.SubSerieID || g.SubSerieID === sub.id || !subs.some(o => o.id === g.SubSerieID)); // gömda delserier hör till serien (se matches.mjs)
       const hash = "p" + fnv(JSON.stringify(list.map(g => [g.GameID, gameFp(g)]).sort((a, b) => a[0] - b[0])));
       if (have.get(sub.id) === hash) return "same";
       let buf = [], ok = true;
