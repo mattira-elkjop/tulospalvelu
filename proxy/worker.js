@@ -34,7 +34,7 @@ const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 // Workerns version = hash av den här filen (med tomt värde här), skrivs av python src/filapp/build.py.
 // GET /version svarar med den, och live-check jämför med repot: så syns det om Cloudflare kör en äldre
 // kod (Workers Builds har misslyckats några gånger utan att något märktes).
-const WORKER_V = "bd2801b98425";
+const WORKER_V = "4d1e91e494b1";
 
 // Bara de här interna JSON-endpointsen släpps igenom.
 const ALLOWED = new Set([
@@ -691,10 +691,10 @@ async function matchesGet(env, url, json) {
   const q = k => posInt(url.searchParams.get(k)), season = q("season"), tid = q("tid"), ssid = q("ssid");
   if (!season || (!tid && !ssid)) return out(json, { error: "season, tid/ssid" }, 400);
   await ensureMatches(env.DB);
-  // UNION i stället för OR: SQLite använder då indexen och läser bara lagets rader
+  // INDEXED BY: utan det väljer SQLite primärnyckeln och läser hela säsongen (gratisplanen: 5 miljoner lästa rader per dygn)
   const st = tid
-    ? env.DB.prepare(`SELECT ${ROW} FROM matches WHERE season = ?1 AND h = ?2 UNION SELECT ${ROW} FROM matches WHERE season = ?1 AND a = ?2`).bind(season, tid)
-    : env.DB.prepare(`SELECT ${ROW} FROM matches WHERE season = ? AND ssid = ?`).bind(season, ssid);
+    ? env.DB.prepare(`SELECT ${ROW} FROM matches INDEXED BY matches_h WHERE season = ?1 AND h = ?2 UNION SELECT ${ROW} FROM matches INDEXED BY matches_a WHERE season = ?1 AND a = ?2`).bind(season, tid)
+    : env.DB.prepare(`SELECT ${ROW} FROM matches INDEXED BY matches_s WHERE season = ? AND ssid = ?`).bind(season, ssid);
   let L = (await st.all()).results || [];
   if (tid && ssid) L = L.filter(x => x.ssid === ssid);
   if (q("tr")) L = L.filter(x => x.tr);
@@ -738,7 +738,7 @@ async function matchState(env, url, json) {
   await ensureMatches(env.DB);
   const season = posInt(url.searchParams.get("season")), ssid = posInt(url.searchParams.get("ssid"));
   if (url.searchParams.get("tv")) return out(json, { gids: ((await env.DB.prepare("SELECT gid FROM matches WHERE season = ? AND tv = 0 ORDER BY gid DESC LIMIT 500").bind(season).all()).results || []).map(x => x.gid) });
-  if (ssid) return out(json, { v: MATCH_V, games: ((await env.DB.prepare("SELECT gid, fp, at, v FROM matches WHERE season = ? AND ssid = ?").bind(season, ssid).all()).results || []).map(x => [x.gid, x.fp, x.at, x.v]) });
+  if (ssid) return out(json, { v: MATCH_V, games: ((await env.DB.prepare("SELECT gid, fp, at, v FROM matches INDEXED BY matches_s WHERE season = ? AND ssid = ?").bind(season, ssid).all()).results || []).map(x => [x.gid, x.fp, x.at, x.v]) });
   const [a, b] = await env.DB.batch([env.DB.prepare("SELECT ssid, hash, n, ok, chk, at FROM match_series WHERE season = ?").bind(season), env.DB.prepare("SELECT COUNT(*) AS n FROM matches WHERE season = ?").bind(season)]);
   const all = (a.results || []).find(x => x.ssid === 0); // ssid 0 = hela säsongen genomgången
   return out(json, { v: MATCH_V, doneAt: all ? all.at : 0, doneV: all ? all.hash : "", series: (a.results || []).filter(x => x.ssid).map(x => [x.ssid, x.hash, x.n, x.ok, x.chk]), n: ((b.results || [])[0] || {}).n || 0 });

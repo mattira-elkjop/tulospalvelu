@@ -372,3 +372,16 @@ test("nattligt jobb: lag utan laguppställning hos tulospalvelu är inte en avvi
   assert.deepEqual([st.nl, st.ok, st.chk, st.diff.gp, st.diff.g], [2, 0, 2, 1, 2], "108 saknar två matcher men laget bara en uppställning, 209 har ett mål för mycket");
   assert.match(logs[0], /2 spelare i lag där tulospalvelu saknar laguppställning är inte jämförda/);
 });
+
+test("databasen: ett lags eller en series matcher läses med index, inte hela säsongen (gränsen är 5 miljoner lästa rader per dygn)", async () => {
+  const w = setup(), db = w.env.DB, raw = db.raw, seen = [], prep = db.prepare.bind(db);
+  await w.fill({ season: SEASON, series: { ssid: 1, hash: "x", n: 0, ok: 0, chk: 0 } });
+  const ins = raw.prepare("INSERT INTO matches (season, gid, ssid, d, h, a, fp, v, at, tr, tv, z) VALUES (?, ?, ?, 'd', ?, ?, 'f', 1, 1, 0, 2, 'z')");
+  for (let i = 1; i <= 600; i++) ins.run(SEASON, i, 1 + i % 20, i % 50 + 1, (i * 7) % 50 + 1);
+  db.prepare = q => { if (/FROM matches/.test(q)) seen.push(q); return prep(q); };
+  assert.equal((await w.get("matches?season=2027&tid=5")).games.length, new Set([...Array(600)].map((_, i) => i + 1).filter(i => i % 50 + 1 === 5 || (i * 7) % 50 + 1 === 5)).size);
+  assert.equal((await w.get("matches?season=2027&ssid=5")).games.length, 30);
+  assert.equal((await w.get("match-state?season=2027&ssid=5")).games.length, 30);
+  assert.equal(seen.length, 3);
+  for (const q of seen) for (const x of raw.prepare("EXPLAIN QUERY PLAN " + q).all().filter(y => /matches/.test(y.detail))) assert.match(x.detail, /INDEX matches_[has] \(season=\? AND (h|a|ssid)=\?\)/, q);
+});
