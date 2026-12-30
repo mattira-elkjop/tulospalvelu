@@ -330,7 +330,7 @@ test("historik: säsongerna fylls bakåt en gång, aldrig på matchtid, och matc
   assert.equal((await s.get("matches?season=2026&tid=1")).games.length, 0, "matchtid: ingen historik");
   await crawl({ ...opts, busy: () => false });
   assert.equal((await s.get("matches?season=2026&tid=1")).games.length, 1); assert.equal((await s.get("matches?season=2025&tid=1")).games.length, 1);
-  assert.ok(logs.some(m => /Matcher 2026: 1 nya .*1 finns inte i tulospalvelu.*1 av 1 spelare/.test(m)), logs.join("\n"));
+  assert.ok(logs.some(m => /Matcher 2026: 1 nya .*1 saknar uppgifter i tulospalvelu.*1 av 1 spelare/.test(m)), logs.join("\n"));
   assert.ok(logs.some(m => /Matcher 2025: 1 nya/.test(m) && !/Kontroll/.test(m)), "nivålistan jämförs inte");
   calls.length = 0; await crawl({ ...opts, busy: () => false });
   assert.deepEqual(calls, [], "klara säsonger kostar inga anrop");
@@ -384,4 +384,17 @@ test("databasen: ett lags eller en series matcher läses med index, inte hela s�
   assert.equal((await w.get("match-state?season=2027&ssid=5")).games.length, 30);
   assert.equal(seen.length, 3);
   for (const q of seen) for (const x of raw.prepare("EXPLAIN QUERY PLAN " + q).all().filter(y => /matches/.test(y.detail))) assert.match(x.detail, /INDEX matches_[has] \(season=\? AND (h|a|ssid)=\?\)/, q);
+});
+
+test("nattligt jobb: en match utan protokoll och laguppställning stoppar inte en tidigare säsong, men provas igen i pågående", async () => {
+  const run = async (now, broken) => {
+    const s = setup(), logs = []; s.games.set(1, upstream(1)); s.games.set(2, upstream(2)); if (broken === "summary") s.games.get(2).rep = { GamesUpdate: null, GameLogsUpdate: null };
+    const real = globalThis.fetch; globalThis.fetch = async u => (/getsummary/.test(u) && /gameid=2(&|$)/.test(u) ? new Response("fel", { status: 500 }) : real(u));
+    const st = await crawlMatches(ctx(s, [sched(1), sched(2)], { log: m => logs.push(m), x: { now } })), m = await s.get("match-state?season=2027");
+    return { st: [st.games, st.none, st.fail, st.series], done: !!m.doneV, log: logs[0] };
+  };
+  let r = await run(SEASON + 1, "summary");
+  assert.deepEqual([r.st, r.done], [[1, 1, 0, 1], true]); assert.match(r.log, /0 fel, 1 saknar uppgifter i tulospalvelu/);
+  r = await run(SEASON, "summary"); assert.deepEqual([r.st, r.done], [[1, 0, 1, 0], false], "pågående säsong: provas igen");
+  r = await run(SEASON + 1, ""); assert.deepEqual([r.st, r.done], [[1, 0, 1, 0], false], "protokollet finns: tillfälligt fel, provas igen");
 });

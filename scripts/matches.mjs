@@ -93,8 +93,9 @@ export async function crawlMatches(c) {
       if (again && !(iso(g.GameDate) >= cut && Date.now() - o[2] > 6 * 36e5)) continue;
       if (c.timeUp() || c.full()) { whole = false; break; }
       try { const r = await c.fill({ season, game: { ...slim(g), SubSerieID: g.SubSerieID || sub.id } }); if (again) { if (!r.same) st.again++; } else { st.games++; st.tv[r.tv || 0]++; } }
-      // 404: tulospalvelu har ingen färdigspelad match bakom raden i schemat (då finns inget att spara)
-      catch (e) { if (e.ingest) throw e; if (e.status === 404) { st.none++; continue; } whole = false; st.fail++; }
+      // 404: tulospalvelu har ingen färdigspelad match bakom raden i schemat (då finns inget att spara).
+      // 410: tomt protokoll och ingen laguppställning. I en tidigare säsong provas den inte igen, i pågående kan uppgifterna komma.
+      catch (e) { if (e.ingest) throw e; if (e.status === 404 || (e.status === 410 && !cur)) { st.none++; continue; } whole = false; st.fail++; }
     }
     if (!whole) { st.part++; continue; }
     if (have.get(sub.id) === hash) { st.same++; continue; }
@@ -124,7 +125,7 @@ export async function crawlMatches(c) {
   // Alla serier genomgångna utan fel: ssid 0 markerar när (match-state svarar med doneAt)
   if (!st.left && !st.part && !st.fail && subs.length) await c.fill({ season, series: { ssid: 0, hash: "v" + MATCH_V, n: subs.length, ok: st.ok, chk: st.chk } });
   c.log(`Matcher ${season}: ${st.games} nya eller ändrade, ${st.again} rättade i efterhand, ${st.series} serier klara, ${st.same} oförändrade` +
-    (st.part ? `, ${st.part} påbörjade` : "") + (st.left ? `, ${st.left} serier kvar till nästa gång` : "") + `, ${st.fail} fel` + (st.none ? `, ${st.none} finns inte i tulospalvelu` : "") +
+    (st.part ? `, ${st.part} påbörjade` : "") + (st.left ? `, ${st.left} serier kvar till nästa gång` : "") + `, ${st.fail} fel` + (st.none ? `, ${st.none} saknar uppgifter i tulospalvelu` : "") +
     (st.games ? `. Leijonat TV: ${st.tv[2]} med händelser, ${st.tv[1]} inte sända, ${st.tv[0]} utan svar` : "") + (st.late ? `, ${st.late} kompletterade` : "") +
     (st.chk ? `. Kontroll mot förbundets summor: ${st.ok} av ${st.chk} spelare stämmer exakt (avvikelser: matcher ${st.diff.gp}, mål ${st.diff.g}, assist ${st.diff.a}, utvisningar ${st.diff.u})` : "") +
     (st.nl ? `. ${st.nl} spelare i lag där tulospalvelu saknar laguppställning är inte jämförda` : ""));
