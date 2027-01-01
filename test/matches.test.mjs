@@ -387,14 +387,19 @@ test("databasen: ett lags eller en series matcher läses med index, inte hela s�
 });
 
 test("nattligt jobb: en match utan protokoll och laguppställning stoppar inte en tidigare säsong, men provas igen i pågående", async () => {
-  const run = async (now, broken) => {
+  const run = async (now, broken, two = sched(2)) => {
     const s = setup(), logs = []; s.games.set(1, upstream(1)); s.games.set(2, upstream(2)); if (broken === "summary") s.games.get(2).rep = { GamesUpdate: null, GameLogsUpdate: null };
     const real = globalThis.fetch; globalThis.fetch = async u => (/getsummary/.test(u) && /gameid=2(&|$)/.test(u) ? new Response("fel", { status: 500 }) : real(u));
-    const st = await crawlMatches(ctx(s, [sched(1), sched(2)], { log: m => logs.push(m), x: { now } })), m = await s.get("match-state?season=2027");
+    const st = await crawlMatches(ctx(s, [sched(1), two], { log: m => logs.push(m), x: { now } })), m = await s.get("match-state?season=2027");
     return { st: [st.games, st.none, st.fail, st.series], done: !!m.doneV, log: logs[0] };
   };
   let r = await run(SEASON + 1, "summary");
   assert.deepEqual([r.st, r.done], [[1, 1, 0, 1], true]); assert.match(r.log, /0 fel, 1 saknar uppgifter i tulospalvelu/);
   r = await run(SEASON, "summary"); assert.deepEqual([r.st, r.done], [[1, 0, 1, 0], false], "pågående säsong: provas igen");
   r = await run(SEASON + 1, ""); assert.deepEqual([r.st, r.done], [[1, 0, 1, 0], false], "protokollet finns: tillfälligt fel, provas igen");
+  // Dolda protokoll (N12 Junior Aurora Cup): ena laget saknas i schemat
+  const half = { ...sched(2, { ds: 1 }), AwayTeam: null, AwayTeamAbbrv: null };
+  r = await run(SEASON + 1, "", half); assert.deepEqual([r.st, r.done], [[1, 1, 0, 1], true]);
+  r = await run(SEASON, "", half); assert.deepEqual([r.st, r.done], [[1, 0, 1, 0], false], "pågående säsong: provas igen");
+  r = await run(SEASON + 1, "", sched(2, { ds: 1 })); assert.deepEqual([r.st, r.done], [[1, 0, 1, 0], false], "båda lagen finns: tillfälligt fel, provas igen");
 });

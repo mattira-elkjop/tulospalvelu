@@ -34,7 +34,7 @@ const UPSTREAM = "https://tulospalvelu.leijonat.fi/";
 // Workerns version = hash av den här filen (med tomt värde här), skrivs av python src/filapp/build.py.
 // GET /version svarar med den, och live-check jämför med repot: så syns det om Cloudflare kör en äldre
 // kod (Workers Builds har misslyckats några gånger utan att något märktes).
-const WORKER_V = "7095d7b7857b";
+const WORKER_V = "2026f7ca08e1";
 
 // Bara de här interna JSON-endpointsen släpps igenom.
 const ALLOWED = new Set([
@@ -655,8 +655,10 @@ async function fillGame(db, season, gid, sched, old) {
   }
   if (!meta || I(meta.GameID) !== gid || meta.GameStatus !== 2 || meta.DeniedResults) return { status: 404, written: 0 };
   let [s, lt] = await Promise.all([upGet("game/helpers/getsummary", { gameid: gid, season, subSerieId: meta.SubSerieID, gamelength: I(meta.GameEffTime) }), fetchLtv(gid, season)]);
-  // 410: protokollet är tomt och laguppställningen ger fel, så matchen står i schemat utan uppgifter (nattjobbet avgör om den provas igen)
-  if (s.status !== 200) return { status: s.status >= 500 && rep && !metaOf(rep) ? 410 : s.status, written: 0 };
+  // 410: matchen står i schemat utan uppgifter: laguppställningen ger fel och protokollet är tomt, eller dolt när
+  // ena laget saknas i schemat (nattjobbet avgör om den provas igen)
+  const bare = rep ? !metaOf(rep) : !(I(meta.HomeTeam) && I(meta.AwayTeam));
+  if (s.status !== 200) return { status: s.status >= 500 && bare ? 410 : s.status, written: 0 };
   // Svarade inte Leijonat TV behålls de händelser som redan finns
   if (lt === undefined && old && old.tv) try { lt = JSON.parse(await unzip(old.z)).lt; } catch (e) { lt = undefined; }
   const p = packGame(meta, rep, s.d, await hiddenSet(db), lt), txt = JSON.stringify(p), hash = fnv1(txt), fp = matchFp(meta), now = Date.now();
